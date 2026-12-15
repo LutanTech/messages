@@ -66,7 +66,8 @@ class MainActivity : Activity() {
 
     private val smsPermissions = arrayOf(
         Manifest.permission.RECEIVE_SMS,
-        Manifest.permission.READ_SMS
+        Manifest.permission.READ_SMS,
+        Manifest.permission.READ_CONTACTS
     )
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -283,6 +284,7 @@ class MainActivity : Activity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
 
         if (requestCode == 100) {
+            webView?.evaluateJavascript("if(typeof loadDeviceContacts==='function'){loadDeviceContacts();}", null)
             smsAccessReady = checkSelfPermission(
                 Manifest.permission.READ_SMS
             ) == PackageManager.PERMISSION_GRANTED
