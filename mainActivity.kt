@@ -152,6 +152,10 @@ class MainActivity : Activity() {
     }
 
     fun startMpesaImport() {
+        if (importStarted.get()) {
+            Toast.makeText(this, "Wait for the inbox import to finish first.", Toast.LENGTH_SHORT).show()
+            return
+        }
         if (!smsAccessReady || !pageLoaded) {
             Toast.makeText(this, "SMS permission is required.", Toast.LENGTH_SHORT).show()
             return
