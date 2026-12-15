@@ -340,7 +340,7 @@ class MainActivity : Activity() {
 
                     processed++
 
-                    if (batch.length() >= 250) {
+                    if (batch.length() >= 1000) {
                         if (!saveBatch()) {
                             return ImportOutcome(
                                 success = false,
@@ -352,7 +352,7 @@ class MainActivity : Activity() {
                         }
                     }
 
-                    if (processed % 25 == 0 || processed == total) {
+                    if (processed % 100 == 0 || processed == total) {
                         updateImportProgress(processed, total)
                     }
                 }
