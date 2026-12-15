@@ -1153,6 +1153,7 @@
             m.sender = String(m.sender || m.address || m.groupKey || 'Unknown sender');
             m.address = String(m.address || m.sender);
             m.text = String(m.text ?? '');
+            if (!m.timestamp && /^m_\d+$/.test(m.id)) m.timestamp = Number(m.id.slice(2));
             m.time = String(m.time || (m.timestamp ? new Date(Number(m.timestamp)).toLocaleString() : ''));
             m.unread = Boolean(m.unread);
             if (m.source === 'sms' || m.type === 'sms') {
@@ -1274,14 +1275,24 @@
             }
         }
 
-                function renderThreadMessages(older = false) {
+                function linkifyMessage(value) {
+            const plain = String(value ?? '').replace(/<span\b[^>]*>/gi,'').replace(/<\/span>/gi,'');
+            return escapeHtml(plain).replace(/https?:\/\/[^\s<>"']+|\bwww\.[^\s<>"']+/gi, match => {
+                let url = match, trailing = '';
+                while (/[.,!?;:)]$/.test(url)) { trailing = url.slice(-1) + trailing; url = url.slice(0,-1); }
+                const href = /^www\./i.test(url) ? 'https://' + url : url;
+                return '<a href="' + href + '" target="_blank" rel="noopener noreferrer" style="color:#38a5ff;text-decoration:underline;overflow-wrap:anywhere">' + url + '</a>' + trailing;
+            }).replace(/\n/g,'<br>');
+        }
+
+        function renderThreadMessages(older = false) {
             if (!currentOpenGroupKey) return;
             const all = messageStore.filter(m=>m.groupKey===currentOpenGroupKey).sort((a,b)=>Number(a.timestamp||0)-Number(b.timestamp||0));
             const container=document.getElementById('thread-messages');
             const start=Math.max(0,all.length-threadLimit);
             const visible=all.slice(start);
             const html=visible.map(m=>{
-                const safeText = m.source === 'sms' || m.type === 'sms' ? escapeHtml(m.text).replace(/\n/g,'<br>') : m.text;
+                const safeText = linkifyMessage(m.text);
                 return `<div class="chat-bubble ${m.unread?'unread-bubble':''}">
                     <div class="bubble-header">${m.code?`<span class="ref-badge" onclick="copyCode('${escapeHtml(m.code)}')">Ref: ${escapeHtml(m.code)}</span>`:'<span></span>'}
                     <button class="delete-btn" onclick="deleteSingleMessage('${escapeHtml(m.id)}')">Delete</button></div>
@@ -1391,6 +1402,7 @@
                 groupKey: 'mpesa',
                 text: transactionText,
                 time: timeStr,
+                timestamp: now.getTime(),
                 unread: true,
                 code: refCode,
                 amount: amountVal,
@@ -1420,6 +1432,7 @@
                 groupKey: 'mpesa',
                 text: text,
                 time: timeStr,
+                timestamp: now.getTime(),
                 unread: true,
                 code: refCode,
                 amount: 3500,
