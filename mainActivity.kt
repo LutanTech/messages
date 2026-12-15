@@ -723,8 +723,15 @@ class MessageStorage(context: Context, private val file: File) {
     init {
         synchronized(storageLock) {
             val db = helper.writableDatabase
-            if (file.exists() && db.rawQuery("SELECT COUNT(*) FROM messages", null).use { it.moveToFirst(); it.getLong(0) } == 0L) {
-                try { val old = JSONArray(file.readText()); for (i in 0 until old.length()) old.optJSONObject(i)?.let { putMessage(db, it) } } catch (_: Exception) {}
+            val count = db.rawQuery("SELECT COUNT(*) FROM messages", null).use { it.moveToFirst(); it.getLong(0) }
+            if (file.exists() && count == 0L) {
+                db.beginTransaction()
+                try {
+                    val old = JSONArray(file.readText())
+                    for (i in 0 until old.length()) old.optJSONObject(i)?.let { putMessage(db, it) }
+                    db.setTransactionSuccessful()
+                } catch (_: Exception) {
+                } finally { db.endTransaction() }
             }
         }
     }
