@@ -270,7 +270,6 @@ class MainActivity : Activity() {
                     super.onPageFinished(view, url)
                     pageLoaded = true
                     refreshWebView()
-                    interfaceUpdates.checkForUpdates()
                     view?.evaluateJavascript("if(typeof loadRemoteNotifications==='function'){loadRemoteNotifications();}", null)
                     scheduleInboxImport()
                 }
