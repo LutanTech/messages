@@ -90,6 +90,7 @@ class MainActivity : Activity() {
         }
 
         messageStorage = MessageStorage(this, File(filesDir, "messages.json"))
+        messageStorage.deleteDummyMessages()
 
         webView = WebView(this).apply {
             addJavascriptInterface(NumberStorage(numbersFile), "AndroidNumbers")
@@ -721,6 +722,9 @@ class MessageStorage(context: Context, private val file: File) {
         }
     }
     private val helper = MessageDatabase(context.applicationContext)
+    fun deleteDummyMessages() = synchronized(storageLock) {
+        helper.writableDatabase.delete("messages", "id IN ('m1','m2','m3','m4','m5','m6','m7','m8','m9','m10','m11')", null)
+    }
     init {
         synchronized(storageLock) {
             val db = helper.writableDatabase
