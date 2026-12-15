@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#160d20">
+<title>Interface updates | Lutan Tech</title>
+<style>
+:root{color-scheme:dark;--bg:#100b16;--panel:#1c1425;--panel2:#261a31;--line:#382844;--text:#f6effa;--muted:#ad9bb8;--accent:#c34bdf;--danger:#f06c83;--green:#8be0b0}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 50% -20%,#452052 0,transparent 48%),var(--bg);color:var(--text);font:15px/1.5 Inter,system-ui,sans-serif}main{width:min(1050px,calc(100% - 32px));margin:36px auto}.top{display:flex;justify-content:space-between;align-items:center;gap:20px;margin-bottom:24px}.brand{font-size:12px;font-weight:800;letter-spacing:2px;text-transform:uppercase;color:var(--accent)}h1{font-size:29px;margin:5px 0}.muted{color:var(--muted)}.panel{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:21px;margin-bottom:17px}.panel h2{font-size:17px;margin:0 0 15px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}.field{display:grid;gap:7px;margin-bottom:14px}.field label{font-size:12px;color:var(--muted)}input,textarea{width:100%;border:1px solid var(--line);border-radius:9px;background:#120d18;color:var(--text);padding:11px;font:inherit;outline:none}input:focus,textarea:focus{border-color:var(--accent)}input[type=file]{padding:9px}button{border:0;border-radius:9px;background:var(--accent);color:white;padding:11px 16px;font:inherit;font-weight:750;cursor:pointer}button.secondary{background:var(--panel2);border:1px solid var(--line)}button:disabled{opacity:.5;cursor:wait}.actions{display:flex;gap:9px;flex-wrap:wrap;align-items:center}.notice{min-height:22px;color:var(--muted);font-size:13px;margin-top:12px}.hash{font:12px ui-monospace,monospace;overflow-wrap:anywhere;color:#d9b2e5}.preview{background:#120d18;border:1px solid var(--line);border-radius:11px;padding:14px;overflow:auto;max-height:390px}.preview pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.55 ui-monospace,monospace;margin:0;color:#e4c7ed}.filemeta{display:flex;gap:10px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin:8px 0 13px}.pill{border:1px solid var(--line);border-radius:30px;padding:4px 9px;font-size:11px;color:#d8b6e4}.warning{color:#f1c58d}.back{color:#d9a2e8;text-decoration:none;font-size:13px}.filelist{display:grid;gap:8px;margin-top:12px}.fileitem{padding:10px;border:1px solid var(--line);border-radius:9px;background:#17101e;font:12px ui-monospace,monospace;overflow-wrap:anywhere}.fileitem span{display:block;color:var(--muted);margin-top:4px}
+@media(max-width:680px){main{margin:22px auto}.grid{grid-template-columns:1fr}.top{align-items:flex-start;flex-direction:column}h1{font-size:25px}}
+</style>
+</head>
+<body>
+<main>
+<header class="top"><div><div class="brand">Lutan Tech · Admin</div><h1>Interface updates</h1><div class="muted">Upload versioned app files and build the update manifest.</div></div><a class="back" href="/apps/native/messages/admin">← Notifications admin</a></header>
+<section class="panel">
+<h2>Upload a file</h2>
+<div class="grid">
+<div class="field"><label for="version">Version</label><input id="version" value="1.0.1" maxlength="40" placeholder="1.0.1"></div>
+<div class="field"><label for="file">Choose file</label><input id="file" type="file"></div>
+</div>
+<div class="field"><label for="filePath">Destination path inside this version</label><input id="filePath" placeholder="index.html" autocomplete="off"></div>
+<div class="filemeta" id="fileMeta">Choose a file to calculate its SHA256 hash.</div>
+<div class="field"><label>SHA256</label><div class="hash" id="hash">Not calculated</div></div>
+<div class="actions"><button id="previewButton" type="button" class="secondary">Preview manifest</button><button id="saveButton" type="button" disabled>Save update</button></div>
+<div class="notice" id="status" aria-live="polite"></div>
+</section>
+<section class="panel">
+<h2>Manifest preview</h2>
+<p class="muted">This is the manifest that will be written after you confirm saving. Upload every file required by the app, including its JavaScript, CSS, icons and other assets.</p>
+<div class="preview"><pre id="manifestPreview">Loading current manifest…</pre></div>
+<div class="filelist" id="fileList"></div>
+</section>
+<section class="panel">
+<h2>How versions work</h2>
+<p class="muted">Files are stored in <span class="hash">public/updates/versions/{version}/</span>. Uploading another file to the same version adds it to the manifest. Uploading to a different version starts a fresh manifest for that version. Existing folders are not deleted.</p>
+<p class="muted warning">The app expects an entry file named index.html. Make sure it is included before publishing a version for devices to install.</p>
+</section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const API="/apps/native/messages/admin/api/updates";
+let currentManifest={version:"",entry:"index.html",files:[]},selectedFile=null,selectedHash="";
+function say(message,error=false){$("status").textContent=message;$("status").style.color=error?"#f08a9b":"#ad9bb8"}
+function validVersion(value){return /^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/.test(value)&&!value.includes("..")}
+function validPath(value){return !!value&&!value.startsWith("/")&&value.split("/").every(part=>part&&part!=="."&&part!==".."&&/^[A-Za-z0-9._-]+$/.test(part))}
+function renderManifest(){
+    const version=$("version").value.trim();
+    let files=currentManifest.version===version?[...currentManifest.files]:[];
+    if(selectedFile&&selectedHash&&validPath($("filePath").value.trim()))files=files.filter(item=>item.path!==$("filePath").value.trim()).concat([{path:$("filePath").value.trim(),sha256:selectedHash}]);
+    const manifest={version,entry:"index.html",files};
+    $("manifestPreview").textContent=JSON.stringify(manifest,null,2);
+    $("fileList").innerHTML=files.map(item=>'<div class="fileitem">'+item.path+'<span>'+item.sha256+'</span></div>').join("");
+}
+async function loadManifest(){
+    try{const response=await fetch(API,{cache:"no-store"});const data=await response.json();if(!response.ok)throw new Error(data.error||"Could not load manifest.");currentManifest=data.manifest||currentManifest;if(currentManifest.version)$("version").value=currentManifest.version;renderManifest();}
+    catch(error){$("manifestPreview").textContent=error.message;say(error.message,true)}
+}
+async function calculate(){
+    selectedFile=$("file").files[0]||null;selectedHash="";
+    if(!selectedFile){$("hash").textContent="Not calculated";$("fileMeta").textContent="Choose a file to calculate its SHA256 hash.";$("saveButton").disabled=true;renderManifest();return}
+    $("filePath").value=selectedFile.name;
+    $("fileMeta").textContent=selectedFile.name+" · "+selectedFile.size.toLocaleString()+" bytes · "+selectedFile.type;
+    if(selectedFile.size>20*1024*1024){$("hash").textContent="File exceeds the 20 MB limit";$("saveButton").disabled=true;renderManifest();return}
+    try{const digest=await crypto.subtle.digest("SHA-256",await selectedFile.arrayBuffer());selectedHash=Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,"0")).join("");$("hash").textContent=selectedHash;$("saveButton").disabled=false;say("Hash calculated. Review the manifest before saving.");renderManifest();}
+    catch(error){$("hash").textContent="Could not calculate hash";$("saveButton").disabled=true;say(error.message,true)}
+}
+function toBase64(buffer){const bytes=new Uint8Array(buffer);let binary="";const chunk=0x8000;for(let i=0;i<bytes.length;i+=chunk)binary+=String.fromCharCode(...bytes.subarray(i,i+chunk));return btoa(binary)}
+$("file").addEventListener("change",calculate);
+$("filePath").addEventListener("input",renderManifest);
+$("version").addEventListener("input",renderManifest);
+$("previewButton").addEventListener("click",()=>{if(!validVersion($("version").value.trim()))return say("Enter a valid version.",true);if(selectedFile&&!validPath($("filePath").value.trim()))return say("Enter a valid destination path.",true);renderManifest();say("Manifest preview updated.")});
+$("saveButton").addEventListener("click",async()=>{
+    const version=$("version").value.trim(),filePath=$("filePath").value.trim();
+    if(!selectedFile||!selectedHash)return say("Choose a file first.",true);
+    if(!validVersion(version)||!validPath(filePath))return say("Check the version and destination path.",true);
+    const preview=currentManifest.version===version?currentManifest.files.filter(item=>item.path!==filePath).concat([{path:filePath,sha256:selectedHash}]):[{path:filePath,sha256:selectedHash}];
+    const manifest={version,entry:"index.html",files:preview};
+    if(!confirm("Save "+selectedFile.name+" to version "+version+" at "+filePath+"?\n\nSHA256: "+selectedHash+"\n\nThe server will write the file and update manifest.json."))return;
+    $("saveButton").disabled=true;say("Uploading and saving…");
+    try{
+        const contentBase64=toBase64(await selectedFile.arrayBuffer());
+        const response=await fetch(API,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({version,path:filePath,contentBase64})});
+        const result=await response.json();if(!response.ok||!result.success)throw new Error(result.error||"Upload failed.");
+        currentManifest=result.manifest;$("hash").textContent=result.sha256;$("fileMeta").textContent=selectedFile.name+" · saved to version "+version;
+        $("manifestPreview").textContent=JSON.stringify(result.manifest,null,2);
+        $("fileList").innerHTML=result.manifest.files.map(item=>'<div class="fileitem">'+item.path+'<span>'+item.sha256+'</span></div>').join("");
+        say("Saved successfully. SHA256: "+result.sha256);$("file").value="";selectedFile=null;selectedHash="";$("saveButton").disabled=true;
+    }catch(error){say(error.message,true);$("saveButton").disabled=false}
+});
+loadManifest();
+</script>
+</body>
+</html>
