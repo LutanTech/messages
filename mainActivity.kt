@@ -202,6 +202,24 @@ private class InterfaceUpdateManager(context: Context) {
     }
 }
 
+private class AppInfoBridge {
+    @JavascriptInterface
+    fun getReleaseInfo(): String {
+        return try {
+            val connection = (URL("https://www.lutan-tech.co.ke/apps/native/messages/updates/manifest.json").openConnection() as HttpURLConnection).apply {
+                connectTimeout = 5000
+                readTimeout = 5000
+                setRequestProperty("Cache-Control", "no-cache")
+            }
+            try {
+                if (connection.responseCode !in 200..299) return "{}"
+                val manifest = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+                JSONObject().put("version", manifest.optString("version", "1.0.1")).put("releaseDate", manifest.optString("saved_at", "")).toString()
+            } finally { connection.disconnect() }
+        } catch (_: Exception) { "{}" }
+    }
+}
+
 class MainActivity : Activity() {
     companion object {
         @Volatile
@@ -256,6 +274,7 @@ class MainActivity : Activity() {
             addJavascriptInterface(messageStorage, "AndroidMessages")
             addJavascriptInterface(ImportBridge(this@MainActivity), "AndroidImport")
             addJavascriptInterface(ContactsBridge(this@MainActivity), "AndroidContacts")
+            addJavascriptInterface(AppInfoBridge(), "AndroidAppInfo")
             addJavascriptInterface(NotificationsBridge(this@MainActivity, this, interfaceUpdates), "AndroidNotifications")
 
             setBackgroundColor(Color.rgb(5, 6, 8))
