@@ -768,8 +768,10 @@ class MessageStorage(context: Context, private val file: File) {
     @JavascriptInterface fun getTotalUnread(): Int = synchronized(storageLock) { helper.readableDatabase.rawQuery("SELECT COALESCE(SUM(unread),0) FROM messages", null).use { if (it.moveToFirst()) it.getInt(0) else 0 } }
     @JavascriptInterface fun loadThread(groupKey: String, offset: Int, limit: Int): String {
         synchronized(storageLock) {
-            val out = JSONArray(); val c = helper.readableDatabase.rawQuery("SELECT body FROM messages WHERE group_key=? ORDER BY timestamp DESC LIMIT ? OFFSET ?", arrayOf(groupKey, limit.coerceIn(1, 50).toString(), offset.coerceAtLeast(0).toString()))
-            c.use { while (it.moveToNext()) out.put(JSONObject(it.getString(0))) }; return out.toString()
+            val out = JSONArray()
+            val c = helper.readableDatabase.rawQuery("SELECT body,unread FROM messages WHERE group_key=? ORDER BY timestamp DESC LIMIT ? OFFSET ?", arrayOf(groupKey, limit.coerceIn(1, 50).toString(), offset.coerceAtLeast(0).toString()))
+            c.use { while (it.moveToNext()) out.put(JSONObject(it.getString(0)).put("unread", it.getInt(1) != 0)) }
+            return out.toString()
         }
     }
     @JavascriptInterface fun getThreadCount(groupKey: String): Int = synchronized(storageLock) { helper.readableDatabase.rawQuery("SELECT COUNT(*) FROM messages WHERE group_key=?", arrayOf(groupKey)).use { if (it.moveToFirst()) it.getInt(0) else 0 } }
@@ -780,19 +782,9 @@ class MessageStorage(context: Context, private val file: File) {
         try { val incoming = JSONArray(json); val db = helper.writableDatabase; db.beginTransaction(); try { for (i in 0 until incoming.length()) incoming.optJSONObject(i)?.let { putMessage(db, it) }; db.setTransactionSuccessful() } finally { db.endTransaction() }; true } catch (_: Exception) { false }
     }
     private fun markRead(groupKey: String?) {
-        val db=helper.writableDatabase
-        val sql=if(groupKey==null) "SELECT id,body FROM messages" else "SELECT id,body FROM messages WHERE group_key=?"
-        val records=ArrayList<Pair<String,String>>()
-        db.rawQuery(sql, if(groupKey==null) null else arrayOf(groupKey)).use { c -> while(c.moveToNext()) records.add(Pair(c.getString(0),c.getString(1))) }
-        db.beginTransaction()
-        try {
-            for((id,json) in records) {
-                val body=JSONObject(json).put("unread",false)
-                val values=ContentValues().apply { put("unread",0); put("body",body.toString()) }
-                db.update("messages",values,"id=?",arrayOf(id))
-            }
-            db.setTransactionSuccessful()
-        } finally { db.endTransaction() }
+        val values=ContentValues().apply { put("unread",0) }
+        if(groupKey==null) helper.writableDatabase.update("messages",values,null,null)
+        else helper.writableDatabase.update("messages",values,"group_key=?",arrayOf(groupKey))
     }
     @JavascriptInterface fun markThreadRead(groupKey: String) = synchronized(storageLock) { markRead(groupKey) }
     @JavascriptInterface fun markAllRead() = synchronized(storageLock) { markRead(null) }
