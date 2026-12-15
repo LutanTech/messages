@@ -14,6 +14,12 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import android.content.pm.PackageManager
 import android.graphics.Color
+import java.security.MessageDigest
+import java.net.URL
+import java.net.HttpURLConnection
+import java.io.ByteArrayOutputStream
+import android.util.AtomicFile
+import android.net.Uri
 import android.os.Bundle
 import android.provider.Telephony
 import android.webkit.JavascriptInterface
@@ -45,6 +51,121 @@ private data class ImportOutcome(
     val error: String? = null
 )
 
+private class InterfaceUpdateManager(context: Context) {
+    private val app = context.applicationContext
+    private val root = File(app.filesDir, "interface_updates")
+    private val versions = File(root, "versions")
+    private val activeFile = AtomicFile(File(root, "active_version"))
+    private val checked = AtomicBoolean(false)
+
+    fun entryUrl(): String {
+        return try {
+            val version = activeFile.baseFile.takeIf { it.isFile }?.readText()?.trim().orEmpty()
+            if (!version.matches(Regex("[A-Za-z0-9._-]{1,80}"))) return "file:///android_asset/index.html"
+            val entry = File(File(versions, version), "index.html").canonicalFile
+            val versionRoot = File(versions, version).canonicalFile
+            if (entry.isFile && entry.path.startsWith(versionRoot.path + File.separator)) Uri.fromFile(entry).toString() else "file:///android_asset/index.html"
+        } catch (_: Exception) { "file:///android_asset/index.html" }
+    }
+
+    fun checkForUpdates() {
+        if (!checked.compareAndSet(false, true)) return
+        executor.execute {
+            try {
+                val manifest = JSONObject(String(fetchBytes(MANIFEST_URL, 1024 * 1024), Charsets.UTF_8))
+                val version = manifest.optString("version")
+                val entry = manifest.optString("entry", "index.html")
+                if (!version.matches(Regex("[A-Za-z0-9._-]{1,80}"))) return@execute
+                val current = activeFile.baseFile.takeIf { it.isFile }?.readText()?.trim().orEmpty()
+                if (version == current) return@execute
+                val files = manifest.optJSONArray("files") ?: return@execute
+                if (files.length() !in 1..100) return@execute
+                if (!safeRelativePath(entry)) return@execute
+                val staging = File(versions, ".staging_" + version)
+                val destination = File(versions, version)
+                staging.deleteRecursively()
+                if (!staging.mkdirs()) return@execute
+                var totalBytes = 0L
+                var hasEntry = false
+                for (i in 0 until files.length()) {
+                    val item = files.optJSONObject(i) ?: throw IllegalArgumentException("Invalid update file entry")
+                    val relative = item.optString("path")
+                    val expected = item.optString("sha256").lowercase(Locale.ROOT)
+                    if (!safeRelativePath(relative) || !expected.matches(Regex("[a-f0-9]{64}"))) throw IllegalArgumentException("Invalid update file metadata")
+                    val bytes = fetchBytes(BASE_URL + "/versions/" + version + "/" + relative, MAX_FILE_BYTES)
+                    totalBytes += bytes.size
+                    if (totalBytes > MAX_TOTAL_BYTES) throw IllegalArgumentException("Update bundle is too large")
+                    val actual = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+                    if (actual != expected) throw SecurityException("Update integrity check failed")
+                    val output = File(staging, relative).canonicalFile
+                    if (!output.path.startsWith(staging.canonicalPath + File.separator)) throw SecurityException("Invalid update destination")
+                    output.parentFile?.mkdirs()
+                    output.writeBytes(bytes)
+                    if (relative == entry) hasEntry = true
+                }
+                if (!hasEntry || !File(staging, entry).isFile) throw IllegalArgumentException("Update entry point is missing")
+                if (destination.exists() && !destination.deleteRecursively()) throw IllegalStateException("Could not replace staged version")
+                if (!staging.renameTo(destination)) throw IllegalStateException("Could not activate downloaded files")
+                val pointer = activeFile.startWrite()
+                try {
+                    pointer.write(version.toByteArray(Charsets.UTF_8))
+                    activeFile.finishWrite(pointer)
+                } catch (error: Exception) {
+                    activeFile.failWrite(pointer)
+                    throw error
+                }
+                pruneVersions(version)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun fetchBytes(address: String, limit: Int): ByteArray {
+        val connection = (URL(address).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 10000
+            readTimeout = 20000
+            instanceFollowRedirects = false
+            setRequestProperty("Accept", "application/json, text/html, text/css, application/javascript, image/*, font/*, */*")
+            setRequestProperty("Cache-Control", "no-cache")
+        }
+        try {
+            if (connection.responseCode !in 200..299) throw IllegalStateException("Update server unavailable")
+            if (connection.contentLengthLong > limit) throw IllegalArgumentException("Update file exceeds size limit")
+            val output = ByteArrayOutputStream()
+            connection.inputStream.use { input ->
+                val buffer = ByteArray(8192)
+                var count: Int
+                while (input.read(buffer).also { count = it } != -1) {
+                    if (output.size() + count > limit) throw IllegalArgumentException("Update file exceeds size limit")
+                    output.write(buffer, 0, count)
+                }
+            }
+            return output.toByteArray()
+        } finally { connection.disconnect() }
+    }
+
+    private fun safeRelativePath(value: String): Boolean {
+        if (value.isBlank() || value.startsWith("/") || value.contains("\\\\")) return false
+        return value.split("/").all { it.isNotBlank() && it != "." && it != ".." && it.matches(Regex("[A-Za-z0-9._-]{1,120}")) }
+    }
+
+    private fun pruneVersions(active: String) {
+        try {
+            versions.listFiles()?.filter { it.isDirectory && it.name != active && !it.name.startsWith(".staging_") }
+                ?.sortedByDescending { it.lastModified() }?.drop(1)?.forEach { it.deleteRecursively() }
+        } catch (_: Exception) { }
+    }
+
+    companion object {
+        private const val BASE_URL = "https://www.lutan-tech.co.ke/apps/native/messages/updates"
+        private const val MANIFEST_URL = BASE_URL + "/manifest.json"
+        private const val MAX_FILE_BYTES = 20 * 1024 * 1024
+        private const val MAX_TOTAL_BYTES = 50L * 1024L * 1024L
+        private val executor = Executors.newSingleThreadExecutor()
+    }
+}
+
 class MainActivity : Activity() {
     companion object {
         @Volatile
@@ -59,6 +180,7 @@ class MainActivity : Activity() {
 
     private var webView: WebView? = null
     private lateinit var messageStorage: MessageStorage
+    private lateinit var interfaceUpdates: InterfaceUpdateManager
     private var pageLoaded = false
     private var smsAccessReady = false
     private var progressDialog: ProgressDialog? = null
@@ -77,6 +199,7 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
 
         activeActivity = this
+        interfaceUpdates = InterfaceUpdateManager(this)
 
         window.statusBarColor = Color.rgb(11, 12, 14)
         window.navigationBarColor = Color.rgb(11, 12, 14)
@@ -122,6 +245,7 @@ class MainActivity : Activity() {
                     super.onPageFinished(view, url)
                     pageLoaded = true
                     refreshWebView()
+                    interfaceUpdates.checkForUpdates()
                     view?.evaluateJavascript("if(typeof loadRemoteNotifications==='function'){loadRemoteNotifications();}", null)
                     scheduleInboxImport()
                 }
@@ -149,7 +273,7 @@ class MainActivity : Activity() {
         setContentView(webView)
 
         if (savedInstanceState == null) {
-            webView?.loadUrl("file:///android_asset/index.html")
+            webView?.loadUrl(interfaceUpdates.entryUrl())
         } else {
             webView?.restoreState(savedInstanceState)
         }
