@@ -904,6 +904,20 @@
         }
         let num_dict = window.num_dict;
 
+        window.deviceContacts = [];
+        function loadDeviceContacts() {
+            if (!window.AndroidContacts || typeof AndroidContacts.loadContacts !== 'function') return;
+            try {
+                window.deviceContacts = JSON.parse(AndroidContacts.loadContacts() || '[]');
+                renderGroupList();
+                if (currentOpenGroupKey) {
+                    const messages = messageStore.filter(m => m.groupKey === currentOpenGroupKey);
+                    document.getElementById('thread-title').textContent = getGroupInfo(currentOpenGroupKey, messages).name;
+                }
+            } catch(e) { console.error('Contact loading failed', e); }
+        }
+        loadDeviceContacts();
+
         function persistNumbers() {
             if (window.AndroidNumbers) AndroidNumbers.saveNumbers(JSON.stringify(num_dict));
             window.num_dict = num_dict;
@@ -1219,8 +1233,10 @@
             if (senderGroups[key]) return senderGroups[key];
             const first = messages[0] || {};
             const address = String(first.address || first.sender || key);
-            const savedContact = (window.num_dict || []).find(c => String(c.phone || '').replace(/\D/g,'') === address.replace(/\D/g,''));
-            const name = first.senderName || (savedContact && savedContact.name) || address || 'Unknown sender';
+            const normalizedAddress = address.replace(/\D/g,'');
+            const savedContact = (window.num_dict || []).find(c => String(c.phone || '').replace(/\D/g,'') === normalizedAddress);
+            const deviceContact = (window.deviceContacts || []).find(c => { const phone = String(c.phone || '').replace(/\D/g,''); return phone === normalizedAddress || (phone.length >= 9 && normalizedAddress.endsWith(phone.slice(-9))) || (normalizedAddress.length >= 9 && phone.endsWith(normalizedAddress.slice(-9))); });
+            const name = first.senderName || (savedContact && savedContact.name) || (deviceContact && deviceContact.name) || address || 'Unknown sender';
             return {name,category:'other',color:'#475569',svgIcon:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>'};
         }
 
