@@ -587,14 +587,16 @@ class MainActivity : Activity() {
 
     @Deprecated("Deprecated in Android")
     override fun onBackPressed() {
-        if (webView?.canGoBack() == true) {
-            webView?.goBack()
-        } else {
-            webView?.evaluateJavascript(
-                "if(typeof closeThread==='function'&&document.getElementById('phone-frame')?.classList.contains('in-thread')){closeThread();}",
-                null
-            )
+        val view = webView
+        if (view == null) {
             super.onBackPressed()
+            return
+        }
+        view.evaluateJavascript(
+            "if(typeof closeThread==='function'&&document.getElementById('phone-frame')?.classList.contains('in-thread')){closeThread();true;}else{false;}"
+        ) { result ->
+            if (result == "true") return@evaluateJavascript
+            if (view.canGoBack()) view.goBack() else super.onBackPressed()
         }
     }
 
