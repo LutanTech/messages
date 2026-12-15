@@ -857,3 +857,24 @@ private class ImportBridge(private val activity: MainActivity) {
         activity.runOnUiThread { activity.startMpesaImport() }
     }
 }
+
+private class ContactsBridge(private val activity: MainActivity) {
+    @JavascriptInterface
+    fun loadContacts(): String {
+        if (activity.checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) return "[]"
+        val result = JSONArray()
+        val uri = android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI
+        val projection = arrayOf(android.provider.ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, android.provider.ContactsContract.CommonDataKinds.Phone.NUMBER)
+        val cursor = activity.contentResolver.query(uri, projection, null, null, android.provider.ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " COLLATE NOCASE ASC") ?: return "[]"
+        cursor.use {
+            val nameIndex = it.getColumnIndexOrThrow(android.provider.ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
+            val numberIndex = it.getColumnIndexOrThrow(android.provider.ContactsContract.CommonDataKinds.Phone.NUMBER)
+            while (it.moveToNext()) {
+                val name = it.getString(nameIndex)?.trim().orEmpty()
+                val number = it.getString(numberIndex)?.trim().orEmpty()
+                if (name.isNotBlank() && number.isNotBlank()) result.put(JSONObject().put("name", name).put("phone", number))
+            }
+        }
+        return result.toString()
+    }
+}
