@@ -241,6 +241,6 @@ const server=http.createServer(async(req,res)=>{
     }
 
     if(req.method==="GET"&&pathname==="/health")return send(res,200,{success:true});
-    send(res,404,{success:false,error:"No route matched this request.",diagnostic:{method:req.method,requested_path:url.pathname,normalized_path:pathname,application_mount:mount,known_routes:["GET /notifications","GET /health","GET /admin","GET /admin/api/notifications","POST /admin/api/notifications","PUT|PATCH|DELETE /admin/api/notifications/:id"],hint:pathname==="/admin"?"The request reached this Node.js server, but the admin route was not matched. Check the deployed server.js and Passenger application mapping.": "Check the requested path and the Passenger application URL mapping."}});
+    send(res,404,{success:false,error:"Not found."});
 });
 server.listen(PORT,"0.0.0.0",()=>console.log("Notifications API listening on port "+PORT));
