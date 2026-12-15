@@ -20,7 +20,7 @@
 <div class="field"><label for="title">Title</label><input id="title" maxlength="160" required placeholder="App update"></div>
 <div class="field"><label for="body">Message</label><textarea id="body" maxlength="4000" required placeholder="Write the notification..."></textarea></div>
 <div class="grid">
-<div class="field"><label for="type">Type</label><select id="type"><option value="update">Update</option><option value="message">Message</option><option value="system" selected>System</option><option value="warning">Warning</option></select></div>
+<div class="field"><label for="type">Type</label><select id="type"><option value="update">Update</option><option value="app-download">App download</option><option value="message">Message</option><option value="system" selected>System</option><option value="warning">Warning</option></select></div>
 <div class="field"><label for="urgency">Urgency</label><select id="urgency"><option>low</option><option selected>normal</option><option>high</option><option>critical</option></select></div>
 </div>
 <div class="field"><label for="data">Extra data (JSON, optional)</label><textarea id="data" placeholder='{"url":"https://www.lutan-tech.co.ke"}'></textarea></div>
@@ -74,7 +74,7 @@ $("uploadButton").addEventListener("click",async()=>{
         status("uploadStatus",result.added+" notification(s) uploaded.");$("json").value="";$("upload").value="";refresh();
     }catch(error){status("uploadStatus",error.message,true)}
 });
-$("exampleButton").addEventListener("click",()=>$("json").value=JSON.stringify({notifications:[{type:"update",title:"App update",body:"A new version is available.",urgency:"normal",data:{url:"https://www.lutan-tech.co.ke"}}]},null,2));
+$("exampleButton").addEventListener("click",()=>$("json").value=JSON.stringify({notifications:[{type:"app-download",title:"Version 2.0.0 is out",body:"Tap to download the latest interface.",data:{version:"2.0.0"},urgency:"normal",data:{url:"https://www.lutan-tech.co.ke"}}]},null,2));
 $("refresh").addEventListener("click",refresh);
 $("list").addEventListener("click",async event=>{
     const toggle=event.target.closest("[data-toggle]"),remove=event.target.closest("[data-delete]");
