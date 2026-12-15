@@ -9,6 +9,9 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.DialogInterface
 import android.content.Intent
+import android.content.ContentValues
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Bundle
@@ -86,9 +89,7 @@ class MainActivity : Activity() {
             }
         }
 
-        messageStorage = MessageStorage(
-            File(filesDir, "messages.json")
-        )
+        messageStorage = MessageStorage(this, File(filesDir, "messages.json"))
 
         webView = WebView(this).apply {
             addJavascriptInterface(NumberStorage(numbersFile), "AndroidNumbers")
@@ -691,153 +692,88 @@ private class NumberStorage(private val file: File) {
     }
 }
 
-private class MessageStorage(private val file: File) {
-    companion object {
-        private val storageLock = Any()
-
-        fun createSms(
-            sender: String,
-            body: String,
-            timestamp: Long,
-            unread: Boolean = true
-        ): JSONObject {
-            val fingerprint = "$sender|$timestamp|$body"
-            val safeSender = sender
-                .filter { it.isLetterOrDigit() }
-                .takeLast(24)
-
-            val groupKey = "sms_${safeSender.ifBlank { "unknown" }}"
-            val id = "sms_${timestamp}_${fingerprint.hashCode().toUInt().toString(16)}"
-
-            return JSONObject().apply {
-                put("id", id)
-                put("groupKey", groupKey)
-                put("sender", sender)
-                put("address", sender)
-                put("text", body)
-                put(
-                    "time",
-                    SimpleDateFormat(
-                        "dd MMM, hh:mm a",
-                        Locale.getDefault()
-                    ).format(Date(timestamp))
-                )
-                put("timestamp", timestamp)
-                put("unread", unread)
-                put("type", "sms")
-                put("source", "sms")
-                put("smsFingerprint", fingerprint)
-            }
-        }
+private private class MessageDatabase(context: Context) : SQLiteOpenHelper(context, "messages.db", null, 1) {
+    override fun onCreate(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE messages(id TEXT PRIMARY KEY, group_key TEXT NOT NULL, timestamp INTEGER NOT NULL DEFAULT 0, unread INTEGER NOT NULL DEFAULT 0, fingerprint TEXT, body TEXT NOT NULL)")
+        db.execSQL("CREATE INDEX idx_messages_group_time ON messages(group_key, timestamp DESC)")
+        db.execSQL("CREATE INDEX idx_messages_time ON messages(timestamp DESC)")
+        db.execSQL("CREATE INDEX idx_messages_fingerprint ON messages(fingerprint)")
     }
-
-    @JavascriptInterface
-    fun loadMessages(): String? {
-        return synchronized(storageLock) {
-            try {
-                if (file.exists()) JSONArray(file.readText()).toString() else null
-            } catch (_: Exception) {
-                null
-            }
-        }
-    }
-
-    @JavascriptInterface
-    fun saveMessages(json: String): Boolean {
-        return synchronized(storageLock) {
-            try {
-                val messages = JSONArray(json)
-                writeAtomically(file, messages.toString())
-                true
-            } catch (_: Exception) {
-                false
-            }
-        }
-    }
-
-    fun addSms(sender: String, body: String, timestamp: Long) {
-        synchronized(storageLock) {
-            try {
-                val message = createSms(sender, body, timestamp, true)
-                val messages = if (file.exists()) {
-                    JSONArray(file.readText())
-                } else {
-                    JSONArray()
-                }
-
-                val fingerprint = message.getString("smsFingerprint")
-
-                for (i in 0 until messages.length()) {
-                    val existing = messages.optJSONObject(i) ?: continue
-                    if (existing.optString("smsFingerprint") == fingerprint) {
-                        return
-                    }
-                }
-
-                val updated = JSONArray()
-                updated.put(message)
-
-                for (i in 0 until messages.length()) {
-                    updated.put(messages.get(i))
-                }
-
-                writeAtomically(file, updated.toString())
-            } catch (_: Exception) {
-            }
-        }
-    }
-
-    fun importSms(incoming: JSONArray): Pair<Int, Int>? {
-        return synchronized(storageLock) {
-            try {
-                val existing = if (file.exists()) {
-                    JSONArray(file.readText())
-                } else {
-                    JSONArray()
-                }
-
-                val known = HashSet<String>()
-
-                for (i in 0 until existing.length()) {
-                    val item = existing.optJSONObject(i) ?: continue
-                    val fingerprint = item.optString("smsFingerprint")
-                    if (fingerprint.isNotBlank()) known.add(fingerprint)
-                }
-
-                val additions = ArrayList<JSONObject>()
-                var duplicates = 0
-
-                for (i in 0 until incoming.length()) {
-                    val item = incoming.optJSONObject(i) ?: continue
-                    val fingerprint = item.optString("smsFingerprint")
-
-                    if (fingerprint.isNotBlank() && known.add(fingerprint)) {
-                        additions.add(item)
-                    } else {
-                        duplicates++
-                    }
-                }
-
-                additions.sortByDescending { it.optLong("timestamp") }
-
-                val updated = JSONArray()
-
-                additions.forEach { updated.put(it) }
-
-                for (i in 0 until existing.length()) {
-                    updated.put(existing.get(i))
-                }
-
-                writeAtomically(file, updated.toString())
-
-                Pair(additions.size, duplicates)
-            } catch (_: Exception) {
-                null
-            }
-        }
-    }
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {}
 }
 
+class MessageStorage(context: Context, private val file: File) {
+    companion object {
+        private val storageLock = Any()
+        fun createSms(sender: String, body: String, timestamp: Long, unread: Boolean = true): JSONObject {
+            val fingerprint = "$sender|$timestamp|$body"
+            val safeSender = sender.filter { it.isLetterOrDigit() }.takeLast(24)
+            val groupKey = "sms_${safeSender.ifBlank { "unknown" }}"
+            val id = "sms_${timestamp}_${fingerprint.hashCode().toUInt().toString(16)}"
+            return JSONObject().apply {
+                put("id", id); put("groupKey", groupKey); put("sender", sender); put("address", sender); put("text", body)
+                put("time", SimpleDateFormat("dd MMM, hh:mm a", Locale.getDefault()).format(Date(timestamp)))
+                put("timestamp", timestamp); put("unread", unread); put("type", "sms"); put("source", "sms"); put("smsFingerprint", fingerprint)
+            }
+        }
+    }
+    private val helper = MessageDatabase(context.applicationContext)
+    init {
+        synchronized(storageLock) {
+            val db = helper.writableDatabase
+            if (file.exists() && db.rawQuery("SELECT COUNT(*) FROM messages", null).use { it.moveToFirst(); it.getLong(0) } == 0L) {
+                try { val old = JSONArray(file.readText()); for (i in 0 until old.length()) old.optJSONObject(i)?.let { putMessage(db, it) } } catch (_: Exception) {}
+            }
+        }
+    }
+    private fun putMessage(db: SQLiteDatabase, item: JSONObject) {
+        val group = item.optString("groupKey").ifBlank { "sms_${item.optString("address").filter { c -> c.isDigit() }.takeLast(15)}" }
+        val values = ContentValues().apply {
+            put("id", item.optString("id").ifBlank { "msg_${System.nanoTime()}" }); put("group_key", group)
+            put("timestamp", item.optLong("timestamp")); put("unread", if (item.optBoolean("unread")) 1 else 0)
+            put("fingerprint", item.optString("smsFingerprint").ifBlank { null }); put("body", item.toString())
+        }
+        db.insertWithOnConflict("messages", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+    @JavascriptInterface fun loadConversations(offset: Int, limit: Int): String {
+        synchronized(storageLock) {
+            val db = helper.readableDatabase; val out = JSONArray()
+            val cursor = db.rawQuery("SELECT group_key, MAX(timestamp) latest, SUM(unread) unread_count, COUNT(*) total FROM messages GROUP BY group_key ORDER BY latest DESC LIMIT ? OFFSET ?", arrayOf(limit.coerceIn(1, 50).toString(), offset.coerceAtLeast(0).toString()))
+            cursor.use { while (it.moveToNext()) {
+                val key = it.getString(0); val latest = db.rawQuery("SELECT body FROM messages WHERE group_key=? ORDER BY timestamp DESC LIMIT 1", arrayOf(key)).use { c -> if (c.moveToFirst()) JSONObject(c.getString(0)) else JSONObject() }
+                out.put(JSONObject().put("groupKey", key).put("latestMessage", latest).put("unreadCount", it.getInt(2)).put("total", it.getInt(3)))
+            } }
+            return out.toString()
+        }
+    }
+    @JavascriptInterface fun getConversationCount(): Int = synchronized(storageLock) { helper.readableDatabase.rawQuery("SELECT COUNT(DISTINCT group_key) FROM messages", null).use { if (it.moveToFirst()) it.getInt(0) else 0 } }
+    @JavascriptInterface fun loadThread(groupKey: String, offset: Int, limit: Int): String {
+        synchronized(storageLock) {
+            val out = JSONArray(); val c = helper.readableDatabase.rawQuery("SELECT body FROM messages WHERE group_key=? ORDER BY timestamp DESC LIMIT ? OFFSET ?", arrayOf(groupKey, limit.coerceIn(1, 50).toString(), offset.coerceAtLeast(0).toString()))
+            c.use { while (it.moveToNext()) out.put(JSONObject(it.getString(0))) }; return out.toString()
+        }
+    }
+    @JavascriptInterface fun getThreadCount(groupKey: String): Int = synchronized(storageLock) { helper.readableDatabase.rawQuery("SELECT COUNT(*) FROM messages WHERE group_key=?", arrayOf(groupKey)).use { if (it.moveToFirst()) it.getInt(0) else 0 } }
+    @JavascriptInterface fun loadGroupMessages(groupKey: String): String = synchronized(storageLock) {
+        val out = JSONArray(); helper.readableDatabase.rawQuery("SELECT body FROM messages WHERE group_key=? ORDER BY timestamp DESC", arrayOf(groupKey)).use { c -> while (c.moveToNext()) out.put(JSONObject(c.getString(0))) }; out.toString()
+    }
+    @JavascriptInterface fun saveMessages(json: String): Boolean = synchronized(storageLock) {
+        try { val incoming = JSONArray(json); val db = helper.writableDatabase; db.beginTransaction(); try { for (i in 0 until incoming.length()) incoming.optJSONObject(i)?.let { putMessage(db, it) }; db.setTransactionSuccessful() } finally { db.endTransaction() }; true } catch (_: Exception) { false }
+    }
+    @JavascriptInterface fun markThreadRead(groupKey: String) = synchronized(storageLock) { helper.writableDatabase.execSQL("UPDATE messages SET unread=0, body=json_set(body,'$.unread',false) WHERE group_key=?", arrayOf(groupKey)) }
+    @JavascriptInterface fun markAllRead() = synchronized(storageLock) { helper.writableDatabase.execSQL("UPDATE messages SET unread=0, body=json_set(body,'$.unread',false)") }
+    @JavascriptInterface fun deleteMessage(id: String) = synchronized(storageLock) { helper.writableDatabase.delete("messages", "id=?", arrayOf(id)) }
+    @JavascriptInterface fun deleteThread(groupKey: String) = synchronized(storageLock) { helper.writableDatabase.delete("messages", "group_key=?", arrayOf(groupKey)) }
+    fun addSms(sender: String, body: String, timestamp: Long) { synchronized(storageLock) { try { putMessage(helper.writableDatabase, createSms(sender, body, timestamp, true)) } catch (_: Exception) {} } }
+    fun importSms(incoming: JSONArray): Pair<Int, Int>? = synchronized(storageLock) {
+        try { val db = helper.writableDatabase; var added=0; var duplicates=0; db.beginTransaction(); try {
+            for (i in 0 until incoming.length()) { val item=incoming.optJSONObject(i) ?: continue; val fp=item.optString("smsFingerprint")
+                val exists = if (fp.isNotBlank()) db.rawQuery("SELECT 1 FROM messages WHERE fingerprint=? LIMIT 1", arrayOf(fp)).use { it.moveToFirst() } else false
+                if (exists) duplicates++ else { putMessage(db,item); added++ }
+            }; db.setTransactionSuccessful()
+        } finally { db.endTransaction() }; Pair(added,duplicates) } catch (_: Exception) { null }
+    }
+}
 private fun writeAtomically(file: File, content: String) {
     val temp = File(file.parentFile, file.name + ".tmp")
     temp.writeText(content)
