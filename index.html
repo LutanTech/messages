@@ -1028,6 +1028,27 @@
     </div>
 
     <script>
+        window.remoteNotifications = [];
+        window.onRemoteNotificationsFetched = function(payload) {
+            try {
+                window.remoteNotifications = JSON.parse(payload || '[]');
+                window.dispatchEvent(new CustomEvent('remote-notifications-updated', { detail: window.remoteNotifications }));
+            } catch(e) {}
+        };
+        let lastNotificationFetch = 0;
+        function loadRemoteNotifications() {
+            try {
+                if (window.AndroidNotifications) {
+                    window.remoteNotifications = JSON.parse(AndroidNotifications.getCached() || '[]');
+                    const now = Date.now();
+                    if (now - lastNotificationFetch >= 15000) {
+                        lastNotificationFetch = now;
+                        AndroidNotifications.fetch();
+                    }
+                }
+            } catch(e) {}
+        }
+
         let activeFilter = 'all';
         let currentOpenGroupKey = null;
         window.num_dict = window.num_dict || [];
