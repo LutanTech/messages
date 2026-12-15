@@ -762,8 +762,19 @@ class MessageStorage(context: Context, private val file: File) {
     @JavascriptInterface fun saveMessages(json: String): Boolean = synchronized(storageLock) {
         try { val incoming = JSONArray(json); val db = helper.writableDatabase; db.beginTransaction(); try { for (i in 0 until incoming.length()) incoming.optJSONObject(i)?.let { putMessage(db, it) }; db.setTransactionSuccessful() } finally { db.endTransaction() }; true } catch (_: Exception) { false }
     }
-    @JavascriptInterface fun markThreadRead(groupKey: String) = synchronized(storageLock) { helper.writableDatabase.execSQL("UPDATE messages SET unread=0, body=json_set(body,'$.unread',false) WHERE group_key=?", arrayOf(groupKey)) }
-    @JavascriptInterface fun markAllRead() = synchronized(storageLock) { helper.writableDatabase.execSQL("UPDATE messages SET unread=0, body=json_set(body,'$.unread',false)") }
+    private fun markRead(groupKey: String?) {
+        val db=helper.writableDatabase
+        val sql=if(groupKey==null) "SELECT id,body FROM messages" else "SELECT id,body FROM messages WHERE group_key=?"
+        db.rawQuery(sql, if(groupKey==null) null else arrayOf(groupKey)).use { c ->
+            while(c.moveToNext()) {
+                val body=JSONObject(c.getString(1)).put("unread",false)
+                val values=ContentValues().apply { put("unread",0); put("body",body.toString()) }
+                db.update("messages",values,"id=?",arrayOf(c.getString(0)))
+            }
+        }
+    }
+    @JavascriptInterface fun markThreadRead(groupKey: String) = synchronized(storageLock) { markRead(groupKey) }
+    @JavascriptInterface fun markAllRead() = synchronized(storageLock) { markRead(null) }
     @JavascriptInterface fun deleteMessage(id: String) = synchronized(storageLock) { helper.writableDatabase.delete("messages", "id=?", arrayOf(id)) }
     @JavascriptInterface fun deleteThread(groupKey: String) = synchronized(storageLock) { helper.writableDatabase.delete("messages", "group_key=?", arrayOf(groupKey)) }
     fun addSms(sender: String, body: String, timestamp: Long) { synchronized(storageLock) { try { putMessage(helper.writableDatabase, createSms(sender, body, timestamp, true)) } catch (_: Exception) {} } }
