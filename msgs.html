@@ -1219,7 +1219,7 @@
             Object.keys(grouped).forEach(key => {
                 const messages = grouped[key].sort((a,b) => Number(a.timestamp || 0) - Number(b.timestamp || 0));
                 const info = getGroupInfo(key, messages);
-                summary[key] = {...info,messages,unreadCount:messages.filter(m=>m.unread).length,latestMessage:messages[messages.length-1]};
+                summary[key] = {...info,messages,unreadCount:messages.filter(m=>m.unread).length,latestMessage:messages.reduce((latest,m)=>Number(m.timestamp||0)>Number(latest.timestamp||0)?m:latest,messages[0])};
             });
             return summary;
         }
@@ -1247,10 +1247,10 @@
             container.innerHTML = visible.map(key => {
                 const group=summaries[key],latest=group.latestMessage;
                 const preview = latest.source === 'sms' || latest.type === 'sms' ? escapeHtml(latest.text) : escapeHtml(String(latest.text).replace(/<[^>]*>/g,' '));
-                return \`<div class="group-card \${group.unreadCount?'has-unread':''}" onclick="openThread('\${escapeHtml(key)}')">
-                    <div class="avatar-box" style="background:\${group.color}">\${group.svgIcon}\${group.unreadCount?\`<div class="unread-indicator">\${group.unreadCount}</div>\`:''}</div>
-                    <div class="card-info"><div class="card-header"><span class="card-name">\${escapeHtml(group.name)}</span><span class="card-time">\${escapeHtml(latest.time)}</span></div><div class="card-preview">\${preview}</div></div>
-                </div>\`;
+                return `<div class="group-card ${group.unreadCount?'has-unread':''}" onclick="openThread('${escapeHtml(key)}')">
+                    <div class="avatar-box" style="background:${group.color}">${group.svgIcon}${group.unreadCount?`<div class="unread-indicator">${group.unreadCount}</div>`:''}</div>
+                    <div class="card-info"><div class="card-header"><span class="card-name">${escapeHtml(group.name)}</span><span class="card-time">${escapeHtml(latest.time)}</span></div><div class="card-preview">${preview}</div></div>
+                </div>`;
             }).join('') + (groupKeys.length > conversationLimit ? '<button class="btn-primary" onclick="conversationLimit+=50;renderGroupList()">Load 50 more conversations</button>' : '');
         }
 
@@ -1262,14 +1262,14 @@
             const visible=all.slice(start);
             const html=visible.map(m=>{
                 const safeText = m.source === 'sms' || m.type === 'sms' ? escapeHtml(m.text).replace(/\n/g,'<br>') : m.text;
-                return \`<div class="chat-bubble \${m.unread?'unread-bubble':''}">
-                    <div class="bubble-header">\${m.code?\`<span class="ref-badge" onclick="copyCode('\${escapeHtml(m.code)}')">Ref: \${escapeHtml(m.code)}</span>\`:'<span></span>'}
-                    <button class="delete-btn" onclick="deleteSingleMessage('\${escapeHtml(m.id)}')">Delete</button></div>
-                    <div class="bubble-text">\${safeText}</div><div class="bubble-time">\${escapeHtml(m.time)}</div></div>\`;
+                return `<div class="chat-bubble ${m.unread?'unread-bubble':''}">
+                    <div class="bubble-header">${m.code?`<span class="ref-badge" onclick="copyCode('${escapeHtml(m.code)}')">Ref: ${escapeHtml(m.code)}</span>`:'<span></span>'}
+                    <button class="delete-btn" onclick="deleteSingleMessage('${escapeHtml(m.id)}')">Delete</button></div>
+                    <div class="bubble-text">${safeText}</div><div class="bubble-time">${escapeHtml(m.time)}</div></div>`;
             }).join('');
-            container.innerHTML=(start>0?\`<button class="btn-primary" onclick="loadOlderMessages()">Load 50 older messages</button>\`:'')+html;
+            container.innerHTML=(start>0?`<button class="btn-primary" onclick="loadOlderMessages()">Load 50 older messages</button>`:'')+html;
             if (!older) container.scrollTop=container.scrollHeight;
-            document.getElementById('thread-subtitle').textContent=\`\${all.length} message\${all.length!==1?'s':''}\`;
+            document.getElementById('thread-subtitle').textContent=`${all.length} message${all.length!==1?'s':''}`;
         }
 
         function loadOlderMessages() {
