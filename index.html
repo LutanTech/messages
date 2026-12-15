@@ -1330,6 +1330,7 @@
         }
 
         function deleteSingleMessage(id) {
+            messageStore = messageStore.filter(m => m.id !== id);
             AndroidMessages.deleteMessage(id);
             if(currentOpenGroupKey){ threadMessages=JSON.parse(AndroidMessages.loadThread(currentOpenGroupKey,0,threadOffset)||'[]').reverse(); threadOffset=threadMessages.length; threadTotal=AndroidMessages.getThreadCount(currentOpenGroupKey); renderThreadMessages(); }
             loadConversationPage(true);
@@ -1338,6 +1339,7 @@
 
         function deleteCurrentThread() {
             if (!currentOpenGroupKey) return;
+            messageStore = messageStore.filter(m => m.groupKey !== currentOpenGroupKey);
             AndroidMessages.deleteThread(currentOpenGroupKey);
             closeThread(); loadConversationPage(true);
             showToast('Thread Cleared', 'All messages removed');
