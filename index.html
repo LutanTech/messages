@@ -1139,7 +1139,12 @@
         function markNotificationRead(element) {
             const id=element.getAttribute('data-notification-id');
             const item=(window.remoteNotifications||[]).find(n=>String(n.id??'')===id);
-            if(!item||item.read)return;
+            if(!item)return;
+            if(item.type==='app-download'&&window.AndroidNotifications){
+                const version=item.data&&typeof item.data==='object'?String(item.data.version||''):'';
+                AndroidNotifications.open('app-download',version);
+            }
+            if(item.read)return;
             item.read=true;
             renderNotifications();
             window.dispatchEvent(new CustomEvent('remote-notifications-updated',{detail:window.remoteNotifications}));
