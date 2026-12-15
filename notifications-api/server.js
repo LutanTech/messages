@@ -97,6 +97,40 @@ function readBody(req){
         req.on("error",reject);
     });
 }
+
+function readUpdateBody(req){
+    return new Promise((resolve,reject)=>{
+        const chunks=[];let size=0;
+        req.on("data",chunk=>{
+            size+=chunk.length;
+            if(size>30*1024*1024){reject(Object.assign(new Error("Upload is too large."),{status:413}));req.destroy();return;}
+            chunks.push(chunk);
+        });
+        req.on("end",()=>{
+            try{resolve(JSON.parse(Buffer.concat(chunks).toString("utf8")));}catch{reject(Object.assign(new Error("Invalid upload request."),{status:400}));}
+        });
+        req.on("error",reject);
+    });
+}
+function updateVersion(value){
+    const version=clean(value,40);
+    if(!/^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/.test(version)||version.includes(".."))throw Object.assign(new Error("Invalid version."),{status:400});
+    return version;
+}
+function updateRelative(value){
+    const relative=clean(value,240).replace(/\\/g,"/");
+    if(!relative||relative.startsWith("/")||relative.split("/").some(part=>!part||part==="."||part===".."||!/^[A-Za-z0-9._-]+$/.test(part)))throw Object.assign(new Error("Invalid file path."),{status:400});
+    return relative;
+}
+function updateManifest(){
+    const file=path.join(__dirname,"public","updates","manifest.json");
+    try{
+        const value=JSON.parse(fs.readFileSync(file,"utf8"));
+        if(value&&typeof value==="object"&&!Array.isArray(value)&&Array.isArray(value.files))return value;
+    }catch{}
+    return {version:"",entry:"index.html",files:[]};
+}
+
 function publicNotification(item){
     return {id:item.id,type:item.type,title:item.title,body:item.body,added_at:item.added_at,read:false,urgency:item.urgency,data:item.data||{}};
 }
@@ -201,6 +235,49 @@ const server=http.createServer(async(req,res)=>{
 
     if(pathname==="/admin"||pathname.startsWith("/admin/")){
         if(!authorized(req,res))return;
+
+        if(pathname==="/admin/updates"&&req.method==="GET"){
+            res.writeHead(200,{"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"});
+            return res.end(fs.readFileSync(path.join(__dirname,"public","updates.html")));
+        }
+        if(pathname==="/admin/api/updates"&&req.method==="GET"){
+            const manifest=updateManifest();
+            return send(res,200,{success:true,manifest});
+        }
+        if(pathname==="/admin/api/updates"&&req.method==="POST"){
+            try{
+                const payload=await readUpdateBody(req);
+                const version=updateVersion(payload.version);
+                const relative=updateRelative(payload.path);
+                if(!/^[A-Za-z0-9+/]*={0,2}$/.test(payload.contentBase64||""))throw Object.assign(new Error("Invalid file data."),{status:400});
+                const buffer=Buffer.from(payload.contentBase64,"base64");
+                if(!buffer.length||buffer.length>20*1024*1024)throw Object.assign(new Error("File must be between 1 byte and 20 MB."),{status:400});
+                if(buffer.toString("base64")!==payload.contentBase64)throw Object.assign(new Error("Invalid base64 file data."),{status:400});
+                const root=path.resolve(__dirname,"public","updates","versions",version);
+                const destination=path.resolve(root,...relative.split("/"));
+                if(!destination.startsWith(root+path.sep))throw Object.assign(new Error("Invalid file path."),{status:400});
+                fs.mkdirSync(path.dirname(destination),{recursive:true});
+                const hash=crypto.createHash("sha256").update(buffer).digest("hex");
+                const temp=destination+"."+process.pid+".tmp";
+                fs.writeFileSync(temp,buffer,{flag:"w"});
+                fs.renameSync(temp,destination);
+                const manifest=updateManifest();
+                manifest.version=version;
+                manifest.entry=manifest.entry||"index.html";
+                manifest.files=manifest.files.filter(item=>item&&item.version!==version?true:item&&item.path!==relative);
+                const existing=manifest.files.findIndex(item=>item&&item.path===relative);
+                const record={path:relative,sha256:hash};
+                if(existing>=0)manifest.files[existing]=record;else manifest.files.push(record);
+                const manifestDir=path.join(__dirname,"public","updates");
+                fs.mkdirSync(manifestDir,{recursive:true});
+                const manifestFile=path.join(manifestDir,"manifest.json");
+                const manifestTemp=manifestFile+"."+process.pid+".tmp";
+                fs.writeFileSync(manifestTemp,JSON.stringify(manifest,null,2)+"\n");
+                fs.renameSync(manifestTemp,manifestFile);
+                return send(res,200,{success:true,version,path:relative,sha256:hash,manifest});
+            }catch(error){return send(res,error.status||400,{success:false,error:error.message});}
+        }
+
         if(req.method==="GET"&&pathname==="/admin"){
             res.writeHead(200,{"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"});
             return res.end(fs.readFileSync(ADMIN_FILE));
