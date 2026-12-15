@@ -107,8 +107,8 @@ class MainActivity : Activity() {
                 allowFileAccess = true
                 allowContentAccess = false
                 loadsImagesAutomatically = true
-                setSupportZoom(true)
-                builtInZoomControls = true
+                setSupportZoom(false)
+                builtInZoomControls = false
                 displayZoomControls = false
                 useWideViewPort = true
                 loadWithOverviewMode = true
