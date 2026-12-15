@@ -172,6 +172,28 @@ const server=http.createServer(async(req,res)=>{
         }
     }
 
+    if((req.method==="GET"||req.method==="HEAD")&&pathname.startsWith("/updates/")){
+        const relative=pathname.slice("/updates/".length);
+        if(!relative||relative.includes("\\")||relative.split("/").some(part=>!part||part==="."||part===".."))return send(res,400,{success:false,error:"Invalid update path."});
+        const updateRoot=path.resolve(__dirname,"public","updates");
+        const file=path.resolve(updateRoot,relative);
+        if(!file.startsWith(updateRoot+path.sep))return send(res,400,{success:false,error:"Invalid update path."});
+        const types={".json":"application/json; charset=utf-8",".html":"text/html; charset=utf-8",".js":"application/javascript; charset=utf-8",".css":"text/css; charset=utf-8",".svg":"image/svg+xml",".png":"image/png",".jpg":"image/jpeg",".jpeg":"image/jpeg",".webp":"image/webp",".woff2":"font/woff2"};
+        try{
+            const stat=fs.statSync(file);
+            if(!stat.isFile())throw new Error("Not a file.");
+            const manifest=relative==="manifest.json";
+            const immutable=/^versions\\/[A-Za-z0-9._]+\\//.test(relative);
+            res.writeHead(200,{"Content-Type":types[path.extname(file).toLowerCase()]||"application/octet-stream","Content-Length":stat.size,"Cache-Control":manifest?"no-store":immutable?"public, max-age=31536000, immutable":"public, max-age=300","X-Content-Type-Options":"nosniff"});
+            if(req.method==="HEAD")return res.end();
+            const stream=fs.createReadStream(file);
+            stream.on("error",()=>{if(!res.headersSent)send(res,500,{success:false,error:"Could not read update file."});else res.destroy();});
+            return stream.pipe(res);
+        }catch(error){
+            return send(res,404,{success:false,error:"Update file not found."});
+        }
+    }
+
     if(req.method==="GET"&&pathname==="/notifications"){
         const notifications=readStore().filter(item=>item.active!==false).sort((a,b)=>Date.parse(b.added_at)-Date.parse(a.added_at)).map(publicNotification);
         return send(res,200,{success:true,version:1,notifications});
