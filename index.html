@@ -1265,7 +1265,7 @@
             const container=document.getElementById('group-list');
             const searchVal=document.getElementById('search-input').value.toLowerCase().trim();
             const summaries=getGroupedSummary();
-            document.getElementById('unread-count').textContent=conversationItems.reduce((n,g)=>n+(g.unreadCount||0),0);
+            document.getElementById('unread-count').textContent=AndroidMessages.getTotalUnread();
             let items=conversationItems.filter(item=>{
                 const group=summaries[item.groupKey];
                 if (!group) return false;
@@ -1320,6 +1320,7 @@
             const avatar=document.getElementById('thread-avatar'); avatar.style.background=groupInfo.color; avatar.innerHTML=groupInfo.svgIcon;
             threadMessages=JSON.parse(AndroidMessages.loadThread(groupKey,0,10)||'[]').reverse(); threadOffset=threadMessages.length;
             AndroidMessages.markThreadRead(groupKey);
+            threadMessages.forEach(m=>m.unread=false);
             if(item)item.unreadCount=0;
             renderThreadMessages(); document.getElementById('phone-frame').classList.add('in-thread'); renderGroupList();
         }
