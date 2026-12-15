@@ -1320,6 +1320,7 @@
             const avatar=document.getElementById('thread-avatar'); avatar.style.background=groupInfo.color; avatar.innerHTML=groupInfo.svgIcon;
             threadMessages=JSON.parse(AndroidMessages.loadThread(groupKey,0,10)||'[]').reverse(); threadOffset=threadMessages.length;
             AndroidMessages.markThreadRead(groupKey);
+            messageStore.filter(m=>m.groupKey===groupKey).forEach(m=>m.unread=false);
             threadMessages.forEach(m=>m.unread=false);
             if(item)item.unreadCount=0;
             renderThreadMessages(); document.getElementById('phone-frame').classList.add('in-thread'); renderGroupList();
@@ -1549,6 +1550,7 @@
         }
 
         function markAllRead() {
+            messageStore.forEach(m=>m.unread=false);
             AndroidMessages.markAllRead();
             loadConversationPage(true);
             if (currentOpenGroupKey) openThread(currentOpenGroupKey);
