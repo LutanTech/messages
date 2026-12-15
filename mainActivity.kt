@@ -61,7 +61,7 @@ private class InterfaceUpdateManager(context: Context) {
     fun entryUrl(): String {
         return try {
             val version = activeFile.baseFile.takeIf { it.isFile }?.readText()?.trim().orEmpty()
-            if (!version.matches(Regex("[A-Za-z0-9._-]{1,80}"))) return "file:///android_asset/index.html"
+            if (!version.matches(Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,79}"))) return "file:///android_asset/index.html"
             val entry = File(File(versions, version), "index.html").canonicalFile
             val versionRoot = File(versions, version).canonicalFile
             if (entry.isFile && entry.path.startsWith(versionRoot.path + File.separator)) Uri.fromFile(entry).toString() else "file:///android_asset/index.html"
@@ -75,12 +75,14 @@ private class InterfaceUpdateManager(context: Context) {
                 val manifest = JSONObject(String(fetchBytes(MANIFEST_URL, 1024 * 1024), Charsets.UTF_8))
                 val version = manifest.optString("version")
                 val entry = manifest.optString("entry", "index.html")
-                if (!version.matches(Regex("[A-Za-z0-9._-]{1,80}"))) return@execute
+                if (!version.matches(Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,79}"))) return@execute
                 val current = activeFile.baseFile.takeIf { it.isFile }?.readText()?.trim().orEmpty()
                 if (version == current) return@execute
                 val files = manifest.optJSONArray("files") ?: return@execute
                 if (files.length() !in 1..100) return@execute
-                if (!safeRelativePath(entry)) return@execute
+                if (entry != "index.html" || !safeRelativePath(entry)) return@execute
+                root.mkdirs()
+                versions.mkdirs()
                 val staging = File(versions, ".staging_" + version)
                 val destination = File(versions, version)
                 staging.deleteRecursively()
@@ -131,7 +133,7 @@ private class InterfaceUpdateManager(context: Context) {
         }
         try {
             if (connection.responseCode !in 200..299) throw IllegalStateException("Update server unavailable")
-            if (connection.contentLengthLong > limit) throw IllegalArgumentException("Update file exceeds size limit")
+            if (connection.contentLength > limit) throw IllegalArgumentException("Update file exceeds size limit")
             val output = ByteArrayOutputStream()
             connection.inputStream.use { input ->
                 val buffer = ByteArray(8192)
@@ -146,7 +148,7 @@ private class InterfaceUpdateManager(context: Context) {
     }
 
     private fun safeRelativePath(value: String): Boolean {
-        if (value.isBlank() || value.startsWith("/") || value.contains("\\\\")) return false
+        if (value.isBlank() || value.startsWith("/") || value.contains("\\")) return false
         return value.split("/").all { it.isNotBlank() && it != "." && it != ".." && it.matches(Regex("[A-Za-z0-9._-]{1,120}")) }
     }
 
@@ -272,11 +274,7 @@ class MainActivity : Activity() {
 
         setContentView(webView)
 
-        if (savedInstanceState == null) {
-            webView?.loadUrl(interfaceUpdates.entryUrl())
-        } else {
-            webView?.restoreState(savedInstanceState)
-        }
+        webView?.loadUrl(interfaceUpdates.entryUrl())
 
         requestSmsPermissions()
     }
