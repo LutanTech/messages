@@ -729,7 +729,11 @@ class MessageStorage(context: Context, private val file: File) {
         }
     }
     private fun putMessage(db: SQLiteDatabase, item: JSONObject) {
-        val group = item.optString("groupKey").ifBlank { "sms_${item.optString("address").filter { c -> c.isDigit() }.takeLast(15)}" }
+        val sender = item.optString("sender", item.optString("address")).filter { it.isLetterOrDigit() }.uppercase()
+        val text = item.optString("text")
+        val isMpesa = (item.optString("source") == "sms" || item.optString("type") == "sms") && (sender == "MPESA" || sender == "SAFARICOMMPESA" || (text.contains(Regex("M[ -]?PESA", RegexOption.IGNORE_CASE)) && text.contains(Regex("confirmed", RegexOption.IGNORE_CASE))))
+        val group = if (isMpesa) "mpesa" else item.optString("groupKey").ifBlank { "sms_${item.optString("address").filter { c -> c.isDigit() }.takeLast(15)}" }
+        if (isMpesa) item.put("groupKey", "mpesa")
         val values = ContentValues().apply {
             put("id", item.optString("id").ifBlank { "msg_${System.nanoTime()}" }); put("group_key", group)
             put("timestamp", item.optLong("timestamp")); put("unread", if (item.optBoolean("unread")) 1 else 0)
