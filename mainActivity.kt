@@ -97,6 +97,7 @@ class MainActivity : Activity() {
             addJavascriptInterface(messageStorage, "AndroidMessages")
             addJavascriptInterface(ImportBridge(this@MainActivity), "AndroidImport")
             addJavascriptInterface(ContactsBridge(this@MainActivity), "AndroidContacts")
+            addJavascriptInterface(NotificationsBridge(this@MainActivity, this), "AndroidNotifications")
 
             setBackgroundColor(Color.rgb(5, 6, 8))
 
@@ -121,6 +122,7 @@ class MainActivity : Activity() {
                     super.onPageFinished(view, url)
                     pageLoaded = true
                     refreshWebView()
+                    view?.evaluateJavascript("if(typeof loadRemoteNotifications==='function'){loadRemoteNotifications();}", null)
                     scheduleInboxImport()
                 }
             }
@@ -583,6 +585,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         refreshWebView()
+        webView?.evaluateJavascript("if(typeof loadRemoteNotifications==='function'){loadRemoteNotifications();}", null)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -621,6 +624,7 @@ class MainActivity : Activity() {
             removeJavascriptInterface("AndroidMessages")
             removeJavascriptInterface("AndroidImport")
             removeJavascriptInterface("AndroidContacts")
+            removeJavascriptInterface("AndroidNotifications")
             removeAllViews()
             destroy()
         }
@@ -629,6 +633,74 @@ class MainActivity : Activity() {
         pageLoaded = false
 
         super.onDestroy()
+    }
+}
+
+
+private class NotificationsBridge(context: Context, private val webView: WebView) {
+    private val preferences = context.getSharedPreferences("remote_notifications", Context.MODE_PRIVATE)
+
+    @JavascriptInterface
+    fun getCached(): String = preferences.getString("items", "[]") ?: "[]"
+
+    @JavascriptInterface
+    fun fetch() {
+        executor.execute {
+            var connection: java.net.HttpURLConnection? = null
+            try {
+                connection = (java.net.URL(ENDPOINT).openConnection() as java.net.HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 8000
+                    readTimeout = 10000
+                    setRequestProperty("Accept", "application/json")
+                    setRequestProperty("Cache-Control", "no-cache")
+                }
+                if (connection.responseCode !in 200..299) return@execute
+                val raw = connection.inputStream.bufferedReader().use { it.readText() }
+                val root = org.json.JSONTokener(raw).nextValue()
+                val source = when (root) {
+                    is JSONArray -> root
+                    is JSONObject -> root.optJSONArray("notifications")
+                        ?: root.optJSONArray("data")
+                        ?: root.optJSONArray("results")
+                        ?: root.optJSONObject("data")?.optJSONArray("notifications")
+                        ?: if (root.has("id") || root.has("title") || root.has("message")) JSONArray().put(root) else null
+                    else -> null
+                } ?: return@execute
+
+                val normalized = JSONArray()
+                for (i in 0 until source.length()) {
+                    val item = source.optJSONObject(i) ?: continue
+                    val addedAt = item.optString("added_at", item.optString("added-at", item.optString("addedAt", "")))
+                    val type = item.optString("type", "general")
+                    val urgency = item.optString("urgency", item.optString("priority", "normal"))
+                    val read = if (item.has("read")) item.optBoolean("read", false) else false
+                    item.put("type", type)
+                    item.put("added_at", addedAt)
+                    item.put("added-at", addedAt)
+                    item.put("read", read)
+                    item.put("urgency", urgency)
+                    normalized.put(item)
+                }
+
+                val result = normalized.toString()
+                preferences.edit().putString("items", result).putLong("fetched_at", System.currentTimeMillis()).apply()
+                webView.post {
+                    webView.evaluateJavascript(
+                        "if(window.onRemoteNotificationsFetched){window.onRemoteNotificationsFetched(" + JSONObject.quote(result) + ");}",
+                        null
+                    )
+                }
+            } catch (_: Exception) {
+            } finally {
+                connection?.disconnect()
+            }
+        }
+    }
+
+    companion object {
+        private const val ENDPOINT = "https://www.lutan-tech.co.ke/apps/native/messages/notifications"
+        private val executor = Executors.newSingleThreadExecutor()
     }
 }
 
