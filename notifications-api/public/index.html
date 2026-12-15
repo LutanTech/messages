@@ -23,11 +23,19 @@
 <div class="field"><label for="type">Type</label><select id="type"><option value="update">Update</option><option value="message">Message</option><option value="system" selected>System</option><option value="warning">Warning</option></select></div>
 <div class="field"><label for="urgency">Urgency</label><select id="urgency"><option>low</option><option selected>normal</option><option>high</option><option>critical</option></select></div>
 </div>
+<div class="field"><label for="data">Extra data (JSON, optional)</label><textarea id="data" placeholder='{"url":"https://www.lutan-tech.co.ke"}'></textarea></div>
 <button type="submit">Publish notification</button>
 </form>
 <div class="notice" id="createStatus" aria-live="polite"></div>
 </div>
-
+<div class="panel">
+<h2>Upload notifications</h2>
+<p class="muted">Upload a JSON file containing one notification, an array or an object with a notifications array.</p>
+<div class="field"><label for="upload">JSON file</label><input id="upload" type="file" accept=".json,application/json"></div>
+<div class="field"><label for="json">Or paste JSON</label><textarea id="json" placeholder='{"notifications":[{"type":"update","title":"App update","body":"A new version is available.","urgency":"normal"}]}'></textarea></div>
+<div class="actions"><button id="uploadButton" type="button">Upload JSON</button><button class="secondary" id="exampleButton" type="button">Insert example</button></div>
+<div class="notice" id="uploadStatus" aria-live="polite"></div>
+</div>
 </section>
 <section class="panel">
 <div class="item-head"><div><h2>Notification library</h2><div class="muted" id="count">Loading…</div></div><button class="secondary" id="refresh" type="button">Refresh</button></div>
@@ -37,13 +45,14 @@
 </main>
 <script>
 const $=id=>document.getElementById(id);
+const API="https://lutan-tech.co.ke/admin/api/notifications";
 async function api(url,options={}){const response=await fetch(url,{...options,headers:{"Content-Type":"application/json",...(options.headers||{})}});const result=await response.json().catch(()=>({}));if(!response.ok)throw new Error(result.error||"Request failed ("+response.status+")");return result}
 function status(id,message,error=false){$(id).textContent=message;$(id).style.color=error?"#f08a9b":"#ad9bb8"}
 function escapeHtml(value){return String(value??"").replace(/[&<>"']/g,char=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]))}
 function date(value){const parsed=new Date(value);return Number.isNaN(parsed.getTime())?value:parsed.toLocaleString()}
 async function refresh(){
     try{
-        const result=await api("/admin/api/notifications");
+        const result=await api(API);
         $("count").textContent=result.notifications.length+" total";
         $("list").innerHTML=result.notifications.length?result.notifications.map(item=>'<article class="item '+(item.active===false?"inactive":"")+'"><div class="item-head"><div><h3>'+escapeHtml(item.title)+'</h3><div class="meta">'+escapeHtml(item.type)+' · '+escapeHtml(item.urgency)+' · '+escapeHtml(date(item.added_at))+'</div></div><span class="pill">'+(item.active===false?"Inactive":"Active")+'</span></div><p>'+escapeHtml(item.body)+'</p><div class="actions"><button class="secondary" data-toggle="'+escapeHtml(item.id)+'">'+(item.active===false?"Activate":"Deactivate")+'</button><button class="danger" data-delete="'+escapeHtml(item.id)+'">Delete</button></div></article>').join(""):'<div class="empty">No notifications yet. Publish one above.</div>';
     }catch(error){$("list").innerHTML='<div class="empty">'+escapeHtml(error.message)+'</div>';$("count").textContent="Unavailable"}
@@ -51,7 +60,8 @@ async function refresh(){
 $("createForm").addEventListener("submit",async event=>{
     event.preventDefault();
     try{
-        await api("/admin/api/notifications",{method:"POST",body:JSON.stringify({title:$("title").value,body:$("body").value,type:$("type").value,urgency:$("urgency").value})});
+        const data=$("data").value.trim()?JSON.parse($("data").value):{};
+        await api(API,{method:"POST",body:JSON.stringify({title:$("title").value,body:$("body").value,type:$("type").value,urgency:$("urgency").value,data})});
         $("createForm").reset();status("createStatus","Notification published.");refresh();
     }catch(error){status("createStatus",error.message,true)}
 });
@@ -60,7 +70,7 @@ $("uploadButton").addEventListener("click",async()=>{
         let raw=$("json").value.trim();
         if($("upload").files[0])raw=await $("upload").files[0].text();
         if(!raw)throw new Error("Choose a JSON file or paste JSON first.");
-        const result=await api("/admin/api/notifications",{method:"POST",body:raw});
+        const result=await api(API,{method:"POST",body:raw});
         status("uploadStatus",result.added+" notification(s) uploaded.");$("json").value="";$("upload").value="";refresh();
     }catch(error){status("uploadStatus",error.message,true)}
 });
@@ -69,8 +79,8 @@ $("refresh").addEventListener("click",refresh);
 $("list").addEventListener("click",async event=>{
     const toggle=event.target.closest("[data-toggle]"),remove=event.target.closest("[data-delete]");
     try{
-        if(toggle){const item=(await api("/admin/api/notifications")).notifications.find(entry=>entry.id===toggle.dataset.toggle);if(item)await api("/admin/api/notifications/"+encodeURIComponent(item.id),{method:"PATCH",body:JSON.stringify({active:item.active===false})});}
-        if(remove&&confirm("Delete this notification permanently?"))await api("/admin/api/notifications/"+encodeURIComponent(remove.dataset.delete),{method:"DELETE"});
+        if(toggle){const item=(await api(API)).notifications.find(entry=>entry.id===toggle.dataset.toggle);if(item)await api(API+"/"+encodeURIComponent(item.id),{method:"PATCH",body:JSON.stringify({active:item.active===false})});}
+        if(remove&&confirm("Delete this notification permanently?"))await api(API+"/"+encodeURIComponent(remove.dataset.delete),{method:"DELETE"});
         await refresh();
     }catch(error){alert(error.message)}
 });
