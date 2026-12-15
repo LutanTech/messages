@@ -262,9 +262,10 @@ const server=http.createServer(async(req,res)=>{
                 fs.writeFileSync(temp,buffer,{flag:"w"});
                 fs.renameSync(temp,destination);
                 const manifest=updateManifest();
+                if(manifest.version!==version)manifest.files=[];
                 manifest.version=version;
                 manifest.entry=manifest.entry||"index.html";
-                manifest.files=manifest.files.filter(item=>item&&item.version!==version?true:item&&item.path!==relative);
+                manifest.files=manifest.files.filter(item=>item&&item.path!==relative);
                 const existing=manifest.files.findIndex(item=>item&&item.path===relative);
                 const record={path:relative,sha256:hash};
                 if(existing>=0)manifest.files[existing]=record;else manifest.files.push(record);
