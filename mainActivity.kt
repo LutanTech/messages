@@ -60,6 +60,8 @@ class MainActivity : Activity() {
     private var smsAccessReady = false
     private var progressDialog: ProgressDialog? = null
     private val importStarted = AtomicBoolean(false)
+    private val mpesaImportStarted = AtomicBoolean(false)
+    private val mpesaImportCancelled = AtomicBoolean(false)
     private val importCancelled = AtomicBoolean(false)
 
     private val smsPermissions = arrayOf(
@@ -90,6 +92,7 @@ class MainActivity : Activity() {
         webView = WebView(this).apply {
             addJavascriptInterface(NumberStorage(numbersFile), "AndroidNumbers")
             addJavascriptInterface(messageStorage, "AndroidMessages")
+            addJavascriptInterface(ImportBridge(this@MainActivity), "AndroidImport")
 
             setBackgroundColor(Color.rgb(5, 6, 8))
 
@@ -146,6 +149,112 @@ class MainActivity : Activity() {
         }
 
         requestSmsPermissions()
+    }
+
+    fun startMpesaImport() {
+        if (!smsAccessReady || !pageLoaded) {
+            Toast.makeText(this, "SMS permission is required.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (!mpesaImportStarted.compareAndSet(false, true)) return
+        mpesaImportCancelled.set(false)
+        val dialog = ProgressDialog(this).apply {
+            setTitle("Importing M PESA messages")
+            setMessage("Scanning your SMS inbox...")
+            setProgressStyle(ProgressDialog.STYLE_HORIZONTAL)
+            isIndeterminate = false
+            max = 1
+            progress = 0
+            setCancelable(false)
+            setButton(DialogInterface.BUTTON_NEGATIVE, "Cancel") { _, _ ->
+                mpesaImportCancelled.set(true)
+                setMessage("Saving matching messages...")
+                getButton(DialogInterface.BUTTON_NEGATIVE)?.isEnabled = false
+            }
+        }
+        progressDialog = dialog
+        dialog.show()
+        SmsWorker.executor.execute {
+            val outcome = importMpesaMessages()
+            runOnUiThread {
+                dialog.dismiss()
+                if (progressDialog === dialog) progressDialog = null
+                mpesaImportStarted.set(false)
+                refreshWebView()
+                val title = if (outcome.success || outcome.cancelled) "M PESA import" else "Import failed"
+                val message = if (outcome.success || outcome.cancelled) {
+                    "Imported: ${outcome.imported}\nDuplicates skipped: ${outcome.duplicates}" +
+                        if (outcome.cancelled) "\nImport cancelled." else "\nM PESA import complete."
+                } else {
+                    "${outcome.error ?: "Unable to import M PESA messages."}\nSaved: ${outcome.imported}"
+                }
+                AlertDialog.Builder(this).setTitle(title).setMessage(message).setPositiveButton("OK", null).show()
+            }
+        }
+    }
+
+    private fun importMpesaMessages(): ImportOutcome {
+        if (checkSelfPermission(Manifest.permission.READ_SMS) != PackageManager.PERMISSION_GRANTED) {
+            return ImportOutcome(success = false, error = "SMS permission was not granted.")
+        }
+        var total = 0
+        var imported = 0
+        var duplicates = 0
+        var processed = 0
+        try {
+            val cursor = contentResolver.query(
+                Telephony.Sms.Inbox.CONTENT_URI,
+                arrayOf(Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE),
+                null, null, "${Telephony.Sms.DATE} DESC"
+            ) ?: return ImportOutcome(success = false, error = "Could not access your SMS inbox.")
+            cursor.use { c ->
+                total = c.count
+                val addressIndex = c.getColumnIndexOrThrow(Telephony.Sms.ADDRESS)
+                val bodyIndex = c.getColumnIndexOrThrow(Telephony.Sms.BODY)
+                val dateIndex = c.getColumnIndexOrThrow(Telephony.Sms.DATE)
+                var batch = JSONArray()
+                fun saveBatch(): Boolean {
+                    if (batch.length() == 0) return true
+                    val stats = messageStorage.importSms(batch) ?: return false
+                    imported += stats.first
+                    duplicates += stats.second
+                    batch = JSONArray()
+                    return true
+                }
+                while (c.moveToNext()) {
+                    if (mpesaImportCancelled.get()) {
+                        if (!saveBatch()) return ImportOutcome(false, true, total, imported, duplicates, "Could not save matching messages.")
+                        return ImportOutcome(false, true, total, imported, duplicates)
+                    }
+                    val sender = c.getString(addressIndex).orEmpty()
+                    val body = c.getString(bodyIndex).orEmpty()
+                    val normalizedSender = sender.uppercase(Locale.ROOT).replace(Regex("[^A-Z0-9]"), "")
+                    val normalizedBody = body.uppercase(Locale.ROOT)
+                    val isMpesa = normalizedSender.contains("MPESA") ||
+                        (normalizedBody.contains("M-PESA") && normalizedBody.contains("CONFIRMED"))
+                    if (sender.isNotBlank() && body.isNotBlank() && isMpesa) {
+                        batch.put(MessageStorage.createSms(sender, body, c.getLong(dateIndex), false))
+                    }
+                    processed++
+                    if (batch.length() >= 500 && !saveBatch()) {
+                        return ImportOutcome(false, total = total, imported = imported, duplicates = duplicates, error = "Could not save an import batch.")
+                    }
+                    if (processed % 100 == 0 || processed == total) {
+                        runOnUiThread {
+                            progressDialog?.takeIf { it.isShowing }?.apply {
+                                max = total.coerceAtLeast(1)
+                                progress = processed.coerceAtMost(total.coerceAtLeast(1))
+                                setMessage("Scanning inbox: $processed / $total")
+                            }
+                        }
+                    }
+                }
+                if (!saveBatch()) return ImportOutcome(false, total = total, imported = imported, duplicates = duplicates, error = "Could not save the final batch.")
+            }
+            return ImportOutcome(true, total = total, imported = imported, duplicates = duplicates)
+        } catch (e: Exception) {
+            return ImportOutcome(false, total = total, imported = imported, duplicates = duplicates, error = e.message ?: "An unexpected import error occurred.")
+        }
     }
 
     private fun requestSmsPermissions() {
@@ -499,6 +608,7 @@ class MainActivity : Activity() {
             loadUrl("about:blank")
             removeJavascriptInterface("AndroidNumbers")
             removeJavascriptInterface("AndroidMessages")
+            removeJavascriptInterface("AndroidImport")
             removeAllViews()
             destroy()
         }
@@ -732,5 +842,12 @@ private fun writeAtomically(file: File, content: String) {
     if (!temp.renameTo(file)) {
         temp.copyTo(file, overwrite = true)
         temp.delete()
+    }
+}
+
+private class ImportBridge(private val activity: MainActivity) {
+    @JavascriptInterface
+    fun importMpesaInbox() {
+        activity.runOnUiThread { activity.startMpesaImport() }
     }
 }
