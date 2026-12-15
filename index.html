@@ -1566,6 +1566,13 @@
 
             messageStore.unshift(newMsg);
             saveMessages();
+
+
+            setTimeout(() => {
+                document.getElementById('contact-name').value = name
+                document.getElementById('contact-phone').value = phone
+                saveContact()
+            }, 500);
             loadConversationPage(true);
             closeModal('compose-modal');
             
@@ -1685,7 +1692,6 @@
                 if(results.length) showResults(results);
                 else resultBox.innerHTML='<span class="empty-search">No matching saved contact</span>';
             } else hideResults();
-            renderGroupList();
         }
 
 
