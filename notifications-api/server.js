@@ -17,6 +17,11 @@ const ADMIN_PASSWORD=process.env.ADMIN_PASSWORD||"";
 const DATA_FILE=path.resolve(process.env.DATA_FILE||path.join(__dirname,"data","notifications.json"));
 const ADMIN_FILE=path.join(__dirname,"public","index.html");
 const MAX_BODY=1024*1024;
+const DEBUG_FILE=path.join(__dirname,"debug.txt");
+function debug(event,details={}){
+    const line=JSON.stringify({time:new Date().toISOString(),pid:process.pid,event,...details})+"\n";
+    try{fs.appendFileSync(DEBUG_FILE,line,{encoding:"utf8"});}catch(error){console.error("DEBUG FILE WRITE FAILED:",error.message);}
+}
 
 function ensureStore(){
     fs.mkdirSync(path.dirname(DATA_FILE),{recursive:true});
@@ -101,11 +106,15 @@ function publicNotification(item){
     return {id:item.id,type:item.type,title:item.title,body:item.body,added_at:item.added_at,read:false,urgency:item.urgency,data:item.data||{}};
 }
 const server=http.createServer(async(req,res)=>{
+    const started=Date.now();
     const url=new URL(req.url,"http://localhost");
     let pathname=decodeURIComponent(url.pathname);
     const mount="/apps/native/messages";
     if(pathname===mount)pathname="/";
     else if(pathname.startsWith(mount+"/"))pathname=pathname.slice(mount.length);
+
+    debug("request",{method:req.method,url:req.url,original_path:url.pathname,normalized_path:pathname,host:req.headers.host||"",forwarded_host:req.headers["x-forwarded-host"]||"",forwarded_uri:req.headers["x-original-uri"]||req.headers["x-forwarded-uri"]||"",forwarded_prefix:req.headers["x-forwarded-prefix"]||"",user_agent:req.headers["user-agent"]||""});
+    res.on("finish",()=>debug("response",{method:req.method,url:req.url,status:res.statusCode,duration_ms:Date.now()-started}));
 
     if(req.method==="GET"&&pathname==="/notifications"){
         const notifications=readStore().filter(item=>item.active!==false).sort((a,b)=>Date.parse(b.added_at)-Date.parse(a.added_at)).map(publicNotification);
@@ -156,4 +165,7 @@ const server=http.createServer(async(req,res)=>{
     if(req.method==="GET"&&pathname==="/health")return send(res,200,{success:true});
     send(res,404,{success:false,error:"No route matched this request.",diagnostic:{method:req.method,requested_path:url.pathname,normalized_path:pathname,application_mount:mount,known_routes:["GET /notifications","GET /health","GET /admin","GET /admin/api/notifications","POST /admin/api/notifications","PUT|PATCH|DELETE /admin/api/notifications/:id"],hint:pathname==="/admin"?"The request reached this Node.js server, but the admin route was not matched. Check the deployed server.js and Passenger application mapping.": "Check the requested path and the Passenger application URL mapping."}});
 });
-server.listen(PORT,"0.0.0.0",()=>console.log("Notifications API listening on port "+PORT));
+server.on("clientError",error=>debug("client_error",{message:error.message,code:error.code||""}));
+process.on("uncaughtException",error=>{debug("uncaught_exception",{message:error.message,stack:error.stack||""});console.error(error);});
+process.on("unhandledRejection",error=>debug("unhandled_rejection",{message:error?.message||String(error),stack:error?.stack||""}));
+server.listen(PORT,"0.0.0.0",()=>{debug("startup",{port:PORT,node:process.version,app_directory:__dirname,admin_file_exists:fs.existsSync(ADMIN_FILE),data_file:DATA_FILE,admin_password_configured:!!ADMIN_PASSWORD});console.log("Notifications API listening on port "+PORT);});
