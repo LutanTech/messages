@@ -126,9 +126,12 @@ function updateManifest(){
     const file=path.join(__dirname,"public","updates","manifest.json");
     try{
         const value=JSON.parse(fs.readFileSync(file,"utf8"));
-        if(value&&typeof value==="object"&&!Array.isArray(value)&&Array.isArray(value.files))return value;
+        if(value&&typeof value==="object"&&!Array.isArray(value)&&Array.isArray(value.files)){
+            if(!value.saved_at)value.saved_at=fs.statSync(file).mtime.toISOString();
+            return value;
+        }
     }catch{}
-    return {version:"",entry:"index.html",files:[]};
+    return {version:"",entry:"index.html",files:[],saved_at:""};
 }
 
 function publicNotification(item){
@@ -264,6 +267,7 @@ const server=http.createServer(async(req,res)=>{
                 const manifest=updateManifest();
                 if(manifest.version!==version)manifest.files=[];
                 manifest.version=version;
+                manifest.saved_at=new Date().toISOString();
                 manifest.entry=manifest.entry||"index.html";
                 manifest.files=manifest.files.filter(item=>item&&item.path!==relative);
                 const existing=manifest.files.findIndex(item=>item&&item.path===relative);
