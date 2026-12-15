@@ -23,19 +23,11 @@
 <div class="field"><label for="type">Type</label><select id="type"><option value="update">Update</option><option value="message">Message</option><option value="system" selected>System</option><option value="warning">Warning</option></select></div>
 <div class="field"><label for="urgency">Urgency</label><select id="urgency"><option>low</option><option selected>normal</option><option>high</option><option>critical</option></select></div>
 </div>
-<div class="field"><label for="data">Extra data (JSON, optional)</label><textarea id="data" placeholder='{"url":"https://www.lutan-tech.co.ke"}'></textarea></div>
 <button type="submit">Publish notification</button>
 </form>
 <div class="notice" id="createStatus" aria-live="polite"></div>
 </div>
-<div class="panel">
-<h2>Upload notifications</h2>
-<p class="muted">Upload a JSON file containing one notification, an array or an object with a notifications array.</p>
-<div class="field"><label for="upload">JSON file</label><input id="upload" type="file" accept=".json,application/json"></div>
-<div class="field"><label for="json">Or paste JSON</label><textarea id="json" placeholder='{"notifications":[{"type":"update","title":"App update","body":"A new version is available.","urgency":"normal"}]}'></textarea></div>
-<div class="actions"><button id="uploadButton" type="button">Upload JSON</button><button class="secondary" id="exampleButton" type="button">Insert example</button></div>
-<div class="notice" id="uploadStatus" aria-live="polite"></div>
-</div>
+
 </section>
 <section class="panel">
 <div class="item-head"><div><h2>Notification library</h2><div class="muted" id="count">Loading…</div></div><button class="secondary" id="refresh" type="button">Refresh</button></div>
@@ -59,8 +51,7 @@ async function refresh(){
 $("createForm").addEventListener("submit",async event=>{
     event.preventDefault();
     try{
-        const data=$("data").value.trim()?JSON.parse($("data").value):{};
-        await api("/admin/api/notifications",{method:"POST",body:JSON.stringify({title:$("title").value,body:$("body").value,type:$("type").value,urgency:$("urgency").value,data})});
+        await api("/admin/api/notifications",{method:"POST",body:JSON.stringify({title:$("title").value,body:$("body").value,type:$("type").value,urgency:$("urgency").value})});
         $("createForm").reset();status("createStatus","Notification published.");refresh();
     }catch(error){status("createStatus",error.message,true)}
 });
