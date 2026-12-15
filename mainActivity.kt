@@ -650,6 +650,7 @@ class SmsReceiver : BroadcastReceiver() {
                 val timestamp = parts.maxOf { it.timestampMillis }
 
                 MessageStorage(
+                    appContext,
                     File(appContext.filesDir, "messages.json")
                 ).addSms(sender, body, timestamp)
 
@@ -694,7 +695,7 @@ private class NumberStorage(private val file: File) {
     }
 }
 
-private private class MessageDatabase(context: Context) : SQLiteOpenHelper(context, "messages.db", null, 1) {
+private class MessageDatabase(context: Context) : SQLiteOpenHelper(context, "messages.db", null, 1) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE messages(id TEXT PRIMARY KEY, group_key TEXT NOT NULL, timestamp INTEGER NOT NULL DEFAULT 0, unread INTEGER NOT NULL DEFAULT 0, fingerprint TEXT, body TEXT NOT NULL)")
         db.execSQL("CREATE INDEX idx_messages_group_time ON messages(group_key, timestamp DESC)")
