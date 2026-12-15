@@ -1,0 +1,13 @@
+{
+  "name": "lutan-messages-notifications",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Notification management API for the Lutan Tech Messages Android app",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
