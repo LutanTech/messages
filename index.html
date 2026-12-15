@@ -1165,20 +1165,19 @@
 
         function mergeMessages(existing, incoming) {
             const merged = [];
-            const seen = new Set();
-            [...(existing || []), ...(incoming || [])].forEach(raw => {
-                if (!raw || typeof raw !== 'object') return;
+            const seenIds = new Set();
+            const seenSms = new Set();
+            for (const raw of [...(existing || []), ...(incoming || [])]) {
+                if (!raw || typeof raw !== 'object') continue;
                 const m = normalizeMessage(raw);
                 const fingerprint = messageFingerprint(m);
-                const key = m.id + '|' + fingerprint;
-                if (seen.has(key)) return;
-                seen.add(key);
-                if (m.source === 'sms' || m.type === 'sms') {
-                    const duplicate = merged.some(x => (x.source === 'sms' || x.type === 'sms') && messageFingerprint(x) === fingerprint);
-                    if (duplicate) return;
-                }
+                const isSms = m.source === 'sms' || m.type === 'sms';
+                const idKey = m.id + '|' + fingerprint;
+                if (seenIds.has(idKey) || (isSms && seenSms.has(fingerprint))) continue;
+                seenIds.add(idKey);
+                if (isSms) seenSms.add(fingerprint);
                 merged.push(m);
-            });
+            }
             return merged;
         }
 
@@ -1195,7 +1194,7 @@
                     const initialized = localStorage.getItem('seed_messages_initialized_v1') === '1';
                     messageStore = initialized ? savedMessages.map(normalizeMessage) : mergeMessages(messageStore, savedMessages);
                     localStorage.setItem('seed_messages_initialized_v1', '1');
-                    saveMessages();
+                    if (!initialized) saveMessages();
                 }
             } catch (e) { console.error('Message load failed', e); }
         }
@@ -1210,17 +1209,23 @@
         }
 
         function getGroupedSummary() {
-            const grouped = {};
-            messageStore.forEach(raw => {
-                const m = normalizeMessage(raw);
-                (grouped[m.groupKey] ||= []).push(m);
-            });
+            const grouped = new Map();
+            for (const m of messageStore) {
+                const key = m.groupKey || ('sms_' + String(m.address || m.sender || 'unknown').replace(/\D/g,'').slice(-15));
+                let group = grouped.get(key);
+                if (!group) {
+                    group = {messages:[],unreadCount:0,latestMessage:null};
+                    grouped.set(key,group);
+                }
+                group.messages.push(m);
+                if (m.unread) group.unreadCount++;
+                if (!group.latestMessage || Number(m.timestamp || 0) > Number(group.latestMessage.timestamp || 0)) group.latestMessage = m;
+            }
             const summary = {};
-            Object.keys(grouped).forEach(key => {
-                const messages = grouped[key].sort((a,b) => Number(a.timestamp || 0) - Number(b.timestamp || 0));
-                const info = getGroupInfo(key, messages);
-                summary[key] = {...info,messages,unreadCount:messages.filter(m=>m.unread).length,latestMessage:messages.reduce((latest,m)=>Number(m.timestamp||0)>Number(latest.timestamp||0)?m:latest,messages[0])};
-            });
+            for (const [key,group] of grouped) {
+                const info = getGroupInfo(key,group.messages);
+                summary[key] = {...info,...group};
+            }
             return summary;
         }
 
@@ -1569,8 +1574,9 @@
             try {
                 const incoming=JSON.parse(AndroidMessages.loadMessages() || '[]');
                 if (!Array.isArray(incoming)) return;
+                const previousLength=messageStore.length;
                 messageStore=mergeMessages(messageStore,incoming);
-                saveMessages();
+                if (messageStore.length !== previousLength) saveMessages();
                 renderGroupList();
                 if (currentOpenGroupKey) renderThreadMessages();
             } catch(e) { console.error('Message refresh failed',e); }
