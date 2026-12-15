@@ -1,0 +1,736 @@
+
+package com.lutan.messages
+
+import android.Manifest
+import android.app.Activity
+import android.app.AlertDialog
+import android.app.ProgressDialog
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.DialogInterface
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.os.Bundle
+import android.provider.Telephony
+import android.webkit.JavascriptInterface
+import android.webkit.JsResult
+import android.webkit.WebChromeClient
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.Toast
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+
+private object SmsWorker {
+    val executor = Executors.newSingleThreadExecutor()
+}
+
+private data class ImportOutcome(
+    val success: Boolean,
+    val cancelled: Boolean = false,
+    val total: Int = 0,
+    val imported: Int = 0,
+    val duplicates: Int = 0,
+    val error: String? = null
+)
+
+class MainActivity : Activity() {
+    companion object {
+        @Volatile
+        private var activeActivity: MainActivity? = null
+
+        fun refreshOpenWebView() {
+            activeActivity?.runOnUiThread {
+                activeActivity?.refreshWebView()
+            }
+        }
+    }
+
+    private var webView: WebView? = null
+    private lateinit var messageStorage: MessageStorage
+    private var pageLoaded = false
+    private var smsAccessReady = false
+    private var progressDialog: ProgressDialog? = null
+    private val importStarted = AtomicBoolean(false)
+    private val importCancelled = AtomicBoolean(false)
+
+    private val smsPermissions = arrayOf(
+        Manifest.permission.RECEIVE_SMS,
+        Manifest.permission.READ_SMS
+    )
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        activeActivity = this
+
+        window.statusBarColor = Color.rgb(11, 12, 14)
+        window.navigationBarColor = Color.rgb(11, 12, 14)
+
+        val numbersFile = File(filesDir, "numbers.js")
+
+        if (!numbersFile.exists()) {
+            assets.open("numbers.js").use {
+                numbersFile.writeBytes(it.readBytes())
+            }
+        }
+
+        messageStorage = MessageStorage(
+            File(filesDir, "messages.json")
+        )
+
+        webView = WebView(this).apply {
+            addJavascriptInterface(NumberStorage(numbersFile), "AndroidNumbers")
+            addJavascriptInterface(messageStorage, "AndroidMessages")
+
+            setBackgroundColor(Color.rgb(5, 6, 8))
+
+            settings.apply {
+                javaScriptEnabled = true
+                domStorageEnabled = true
+                databaseEnabled = true
+                allowFileAccess = true
+                allowContentAccess = false
+                loadsImagesAutomatically = true
+                setSupportZoom(true)
+                builtInZoomControls = true
+                displayZoomControls = false
+                useWideViewPort = true
+                loadWithOverviewMode = true
+                javaScriptCanOpenWindowsAutomatically = false
+                mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            }
+
+            webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    super.onPageFinished(view, url)
+                    pageLoaded = true
+                    refreshWebView()
+                    scheduleInboxImport()
+                }
+            }
+
+            webChromeClient = object : WebChromeClient() {
+                override fun onJsConfirm(
+                    view: WebView?,
+                    url: String?,
+                    message: String?,
+                    result: JsResult
+                ): Boolean {
+                    AlertDialog.Builder(this@MainActivity)
+                        .setMessage(message ?: "Are you sure?")
+                        .setPositiveButton("Delete") { _, _ -> result.confirm() }
+                        .setNegativeButton("Cancel") { _, _ -> result.cancel() }
+                        .setOnCancelListener { result.cancel() }
+                        .show()
+
+                    return true
+                }
+            }
+        }
+
+        setContentView(webView)
+
+        if (savedInstanceState == null) {
+            webView?.loadUrl("file:///android_asset/index.html")
+        } else {
+            webView?.restoreState(savedInstanceState)
+        }
+
+        requestSmsPermissions()
+    }
+
+    private fun requestSmsPermissions() {
+        smsAccessReady = checkSelfPermission(
+            Manifest.permission.READ_SMS
+        ) == PackageManager.PERMISSION_GRANTED
+
+        if (smsPermissions.all {
+                checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED
+            }) {
+            scheduleInboxImport()
+        } else {
+            requestPermissions(smsPermissions, 100)
+        }
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+
+        if (requestCode == 100) {
+            smsAccessReady = checkSelfPermission(
+                Manifest.permission.READ_SMS
+            ) == PackageManager.PERMISSION_GRANTED
+
+            if (smsAccessReady) {
+                scheduleInboxImport()
+            } else {
+                Toast.makeText(
+                    this,
+                    "Allow SMS access to import your inbox.",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    }
+
+    private fun scheduleInboxImport() {
+        if (!pageLoaded || !smsAccessReady) return
+        if (!importStarted.compareAndSet(false, true)) return
+
+        importCancelled.set(false)
+        showImportDialog()
+
+        SmsWorker.executor.execute {
+            val outcome = importInboxMessages()
+
+            runOnUiThread {
+                finishImport(outcome)
+            }
+        }
+    }
+
+    private fun showImportDialog() {
+        val dialog = ProgressDialog(this).apply {
+            setTitle("Importing SMS messages")
+            setMessage("Preparing your inbox...")
+            setProgressStyle(ProgressDialog.STYLE_HORIZONTAL)
+            isIndeterminate = false
+            max = 1
+            progress = 0
+            setCancelable(false)
+
+            setButton(DialogInterface.BUTTON_NEGATIVE, "Cancel") { _, _ ->
+                importCancelled.set(true)
+                setMessage("Saving imported messages...")
+                getButton(DialogInterface.BUTTON_NEGATIVE)?.isEnabled = false
+            }
+        }
+
+        progressDialog = dialog
+        dialog.show()
+    }
+
+    private fun updateImportProgress(processed: Int, total: Int) {
+        runOnUiThread {
+            val dialog = progressDialog ?: return@runOnUiThread
+            val safeTotal = total.coerceAtLeast(1)
+
+            dialog.max = safeTotal
+            dialog.progress = processed.coerceAtMost(safeTotal)
+            dialog.setMessage(
+                "$processed / $total messages processed\n" +
+                        "${if (total > 0) processed * 100 / total else 0}% completed"
+            )
+        }
+    }
+
+    private fun importInboxMessages(): ImportOutcome {
+        val marker = File(filesDir, "sms_inbox_imported_v3")
+
+        if (marker.exists()) {
+            return ImportOutcome(success = true)
+        }
+
+        if (checkSelfPermission(Manifest.permission.READ_SMS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            return ImportOutcome(
+                success = false,
+                error = "SMS permission was not granted."
+            )
+        }
+
+        var total = 0
+        var imported = 0
+        var duplicates = 0
+        var processed = 0
+
+        try {
+            val cursor = contentResolver.query(
+                Telephony.Sms.Inbox.CONTENT_URI,
+                arrayOf(
+                    Telephony.Sms.ADDRESS,
+                    Telephony.Sms.BODY,
+                    Telephony.Sms.DATE
+                ),
+                null,
+                null,
+                "${Telephony.Sms.DATE} DESC"
+            ) ?: return ImportOutcome(
+                success = false,
+                error = "Could not access your SMS inbox."
+            )
+
+            cursor.use { smsCursor ->
+                total = smsCursor.count
+                updateImportProgress(0, total)
+
+                val addressIndex = smsCursor.getColumnIndexOrThrow(
+                    Telephony.Sms.ADDRESS
+                )
+                val bodyIndex = smsCursor.getColumnIndexOrThrow(
+                    Telephony.Sms.BODY
+                )
+                val dateIndex = smsCursor.getColumnIndexOrThrow(
+                    Telephony.Sms.DATE
+                )
+
+                var batch = JSONArray()
+
+                fun saveBatch(): Boolean {
+                    if (batch.length() == 0) return true
+
+                    val stats = messageStorage.importSms(batch) ?: return false
+
+                    imported += stats.first
+                    duplicates += stats.second
+                    batch = JSONArray()
+                    return true
+                }
+
+                while (smsCursor.moveToNext()) {
+                    if (importCancelled.get()) {
+                        if (!saveBatch()) {
+                            return ImportOutcome(
+                                success = false,
+                                cancelled = true,
+                                total = total,
+                                imported = imported,
+                                duplicates = duplicates,
+                                error = "Could not save the remaining messages."
+                            )
+                        }
+
+                        return ImportOutcome(
+                            success = false,
+                            cancelled = true,
+                            total = total,
+                            imported = imported,
+                            duplicates = duplicates
+                        )
+                    }
+
+                    val address = smsCursor.getString(addressIndex)
+                    val body = smsCursor.getString(bodyIndex)
+                    val timestamp = smsCursor.getLong(dateIndex)
+
+                    if (!address.isNullOrBlank() && !body.isNullOrBlank()) {
+                        batch.put(
+                            MessageStorage.createSms(
+                                address,
+                                body,
+                                timestamp,
+                                false
+                            )
+                        )
+                    }
+
+                    processed++
+
+                    if (batch.length() >= 250) {
+                        if (!saveBatch()) {
+                            return ImportOutcome(
+                                success = false,
+                                total = total,
+                                imported = imported,
+                                duplicates = duplicates,
+                                error = "Could not save an import batch."
+                            )
+                        }
+                    }
+
+                    if (processed % 25 == 0 || processed == total) {
+                        updateImportProgress(processed, total)
+                    }
+                }
+
+                if (!saveBatch()) {
+                    return ImportOutcome(
+                        success = false,
+                        total = total,
+                        imported = imported,
+                        duplicates = duplicates,
+                        error = "Could not save the final import batch."
+                    )
+                }
+            }
+
+            if (importCancelled.get()) {
+                return ImportOutcome(
+                    success = false,
+                    cancelled = true,
+                    total = total,
+                    imported = imported,
+                    duplicates = duplicates
+                )
+            }
+
+            marker.writeText("1")
+
+            return ImportOutcome(
+                success = true,
+                total = total,
+                imported = imported,
+                duplicates = duplicates
+            )
+        } catch (e: Exception) {
+            return ImportOutcome(
+                success = false,
+                total = total,
+                imported = imported,
+                duplicates = duplicates,
+                error = e.message ?: "An unexpected import error occurred."
+            )
+        }
+    }
+
+    private fun finishImport(outcome: ImportOutcome) {
+        val dialog = progressDialog
+
+        refreshWebView()
+
+        if (outcome.success) {
+            if (outcome.total == 0) {
+                dialog?.dismiss()
+            } else {
+                dialog?.apply {
+                    max = outcome.total.coerceAtLeast(1)
+                    progress = outcome.total.coerceAtLeast(1)
+                    setMessage(
+                        "Import complete!\n\n" +
+                                "Imported: ${outcome.imported}\n" +
+                                "Duplicates skipped: ${outcome.duplicates}\n" +
+                                "Inbox messages: ${outcome.total}"
+                    )
+
+                    setButton(DialogInterface.BUTTON_NEGATIVE, "Done") { _, _ ->
+                        dismiss()
+                    }
+
+                    getButton(DialogInterface.BUTTON_NEGATIVE)?.isEnabled = true
+                }
+            }
+        } else {
+            dialog?.dismiss()
+
+            if (outcome.cancelled) {
+                Toast.makeText(
+                    this,
+                    "Import stopped. ${outcome.imported} messages were saved.",
+                    Toast.LENGTH_LONG
+                ).show()
+            } else {
+                AlertDialog.Builder(this)
+                    .setTitle("Import failed")
+                    .setMessage(
+                        (outcome.error ?: "Unable to import messages.") +
+                                "\n\nSaved so far: ${outcome.imported}"
+                    )
+                    .setPositiveButton("OK", null)
+                    .show()
+            }
+
+            importStarted.set(false)
+        }
+
+        progressDialog = if (outcome.success && outcome.total > 0) {
+            dialog
+        } else {
+            null
+        }
+    }
+
+    private fun refreshWebView() {
+        if (!pageLoaded) return
+
+        webView?.evaluateJavascript(
+            "if(typeof refreshMessagesFromAndroid==='function'){refreshMessagesFromAndroid();}",
+            null
+        )
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshWebView()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        webView?.saveState(outState)
+        super.onSaveInstanceState(outState)
+    }
+
+    @Deprecated("Deprecated in Android")
+    override fun onBackPressed() {
+        if (webView?.canGoBack() == true) {
+            webView?.goBack()
+        } else {
+            webView?.evaluateJavascript(
+                "if(typeof closeThread==='function'&&document.getElementById('phone-frame')?.classList.contains('in-thread')){closeThread();}",
+                null
+            )
+            super.onBackPressed()
+        }
+    }
+
+    override fun onDestroy() {
+        importCancelled.set(true)
+        progressDialog?.dismiss()
+        progressDialog = null
+
+        if (activeActivity === this) {
+            activeActivity = null
+        }
+
+        webView?.apply {
+            stopLoading()
+            loadUrl("about:blank")
+            removeJavascriptInterface("AndroidNumbers")
+            removeJavascriptInterface("AndroidMessages")
+            removeAllViews()
+            destroy()
+        }
+
+        webView = null
+        pageLoaded = false
+
+        super.onDestroy()
+    }
+}
+
+class SmsReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != Telephony.Sms.Intents.SMS_RECEIVED_ACTION) {
+            return
+        }
+
+        val pendingResult = goAsync()
+        val appContext = context.applicationContext
+
+        SmsWorker.executor.execute {
+            try {
+                val parts = Telephony.Sms.Intents.getMessagesFromIntent(intent)
+                if (parts.isEmpty()) return@execute
+
+                val sender = parts.first().originatingAddress ?: return@execute
+                val body = parts.joinToString("") { it.messageBody ?: "" }
+                val timestamp = parts.maxOf { it.timestampMillis }
+
+                MessageStorage(
+                    File(appContext.filesDir, "messages.json")
+                ).addSms(sender, body, timestamp)
+
+                MainActivity.refreshOpenWebView()
+            } catch (_: Exception) {
+            } finally {
+                pendingResult.finish()
+            }
+        }
+    }
+}
+
+private class NumberStorage(private val file: File) {
+    @JavascriptInterface
+    @Synchronized
+    fun loadNumbers(): String {
+        return try {
+            val source = file.readText()
+            val json = source
+                .substringAfter("=", "[]")
+                .trim()
+                .removeSuffix(";")
+                .trim()
+
+            JSONArray(json)
+            json
+        } catch (_: Exception) {
+            "[]"
+        }
+    }
+
+    @JavascriptInterface
+    @Synchronized
+    fun saveNumbers(json: String): Boolean {
+        return try {
+            val array = JSONArray(json)
+            writeAtomically(file, "window.num_dict = $array;\n")
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+}
+
+private class MessageStorage(private val file: File) {
+    companion object {
+        private val storageLock = Any()
+
+        fun createSms(
+            sender: String,
+            body: String,
+            timestamp: Long,
+            unread: Boolean = true
+        ): JSONObject {
+            val fingerprint = "$sender|$timestamp|$body"
+            val safeSender = sender
+                .filter { it.isLetterOrDigit() }
+                .takeLast(24)
+
+            val groupKey = "sms_${safeSender.ifBlank { "unknown" }}"
+            val id = "sms_${timestamp}_${fingerprint.hashCode().toUInt().toString(16)}"
+
+            return JSONObject().apply {
+                put("id", id)
+                put("groupKey", groupKey)
+                put("sender", sender)
+                put("address", sender)
+                put("text", body)
+                put(
+                    "time",
+                    SimpleDateFormat(
+                        "dd MMM, hh:mm a",
+                        Locale.getDefault()
+                    ).format(Date(timestamp))
+                )
+                put("timestamp", timestamp)
+                put("unread", unread)
+                put("type", "sms")
+                put("source", "sms")
+                put("smsFingerprint", fingerprint)
+            }
+        }
+    }
+
+    @JavascriptInterface
+    fun loadMessages(): String? {
+        return synchronized(storageLock) {
+            try {
+                if (file.exists()) JSONArray(file.readText()).toString() else null
+            } catch (_: Exception) {
+                null
+            }
+        }
+    }
+
+    @JavascriptInterface
+    fun saveMessages(json: String): Boolean {
+        return synchronized(storageLock) {
+            try {
+                val messages = JSONArray(json)
+                writeAtomically(file, messages.toString())
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+    }
+
+    fun addSms(sender: String, body: String, timestamp: Long) {
+        synchronized(storageLock) {
+            try {
+                val message = createSms(sender, body, timestamp, true)
+                val messages = if (file.exists()) {
+                    JSONArray(file.readText())
+                } else {
+                    JSONArray()
+                }
+
+                val fingerprint = message.getString("smsFingerprint")
+
+                for (i in 0 until messages.length()) {
+                    val existing = messages.optJSONObject(i) ?: continue
+                    if (existing.optString("smsFingerprint") == fingerprint) {
+                        return
+                    }
+                }
+
+                val updated = JSONArray()
+                updated.put(message)
+
+                for (i in 0 until messages.length()) {
+                    updated.put(messages.get(i))
+                }
+
+                writeAtomically(file, updated.toString())
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    fun importSms(incoming: JSONArray): Pair<Int, Int>? {
+        return synchronized(storageLock) {
+            try {
+                val existing = if (file.exists()) {
+                    JSONArray(file.readText())
+                } else {
+                    JSONArray()
+                }
+
+                val known = HashSet<String>()
+
+                for (i in 0 until existing.length()) {
+                    val item = existing.optJSONObject(i) ?: continue
+                    val fingerprint = item.optString("smsFingerprint")
+                    if (fingerprint.isNotBlank()) known.add(fingerprint)
+                }
+
+                val additions = ArrayList<JSONObject>()
+                var duplicates = 0
+
+                for (i in 0 until incoming.length()) {
+                    val item = incoming.optJSONObject(i) ?: continue
+                    val fingerprint = item.optString("smsFingerprint")
+
+                    if (fingerprint.isNotBlank() && known.add(fingerprint)) {
+                        additions.add(item)
+                    } else {
+                        duplicates++
+                    }
+                }
+
+                additions.sortByDescending { it.optLong("timestamp") }
+
+                val updated = JSONArray()
+
+                additions.forEach { updated.put(it) }
+
+                for (i in 0 until existing.length()) {
+                    updated.put(existing.get(i))
+                }
+
+                writeAtomically(file, updated.toString())
+
+                Pair(additions.size, duplicates)
+            } catch (_: Exception) {
+                null
+            }
+        }
+    }
+}
+
+private fun writeAtomically(file: File, content: String) {
+    val temp = File(file.parentFile, file.name + ".tmp")
+    temp.writeText(content)
+
+    if (file.exists() && !file.delete()) {
+        temp.delete()
+        throw IllegalStateException("Could not replace ${file.name}")
+    }
+
+    if (!temp.renameTo(file)) {
+        temp.copyTo(file, overwrite = true)
+        temp.delete()
+    }
+}

@@ -1,0 +1,1562 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Mobile Messages App</title>
+    
+    <!-- Link Web Manifest -->
+    <link rel="manifest" href="manifest.json">
+    
+    <!-- PWA Primary Color Theme -->
+    <meta name="theme-color" content="#0b0c0e">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <script src="numbers.js"></script>
+
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background: #050608;
+            color: #ffffff;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            user-select: none;
+            overflow: hidden;
+            font-size:larger;
+        }
+
+        /* Phone Frame Container */
+        .phone-frame {
+            width: 100%;
+            max-width: 420px;
+            height: 100vh;
+            background: #0b0c0e;
+            display: flex;
+            flex-direction: column;
+            position: relative;
+            overflow: hidden;
+            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.9);
+        }
+
+
+        /* Status Bar */
+        .status-bar {
+            height: 44px;
+            padding: 0 24px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-size: 13px;
+            font-weight: 600;
+            color: #e1e3e6;
+            background: #0b0c0e;
+            z-index: 10;
+        }
+
+        .status-icons {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .app-header {
+            padding: 12px;
+            background: #0b0c0e;
+            border-bottom: 1px solid #1a1d21;
+        }
+
+        .header-top {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 12px;
+        }
+
+        .header-title-area {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .header-title-area h1 {
+            font-size: 22px;
+            font-weight: 800;
+            letter-spacing: -0.5px;
+        }
+
+        .badge-count {
+            background: #10b981;
+            color: #ffffff;
+            font-size: 11px;
+            font-weight: 700;
+            padding: 2px 8px;
+            border-radius: 12px;
+        }
+
+        .header-actions {
+            display: flex;
+            gap: 8px;
+        }
+
+        .icon-btn {
+            width: 36px;
+            height: 36px;
+            border-radius: 50%;
+            background: #1c1f24;
+            color: #94a3b8;
+            border: none;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        .icon-btn:hover {
+            background: #282c34;
+            color: #ffffff;
+        }
+
+        /* Search Box */
+        .search-box {
+            position: relative;
+            margin-bottom: 12px;
+        }
+
+        .search-box svg.search-icon {
+            position: absolute;
+            left: 12px;
+            top: 50%;
+            transform: translateY(-50%);
+            color: #64748b;
+        }
+
+        .search-input {
+            width: 100%;
+            background: #16181d;
+            border: 1px solid #22262e;
+            border-radius: 12px;
+            padding: 8px 36px;
+            font-size: 12px;
+            color: #ffffff;
+            outline: none;
+            transition: border-color 0.2s;
+        }
+
+        .search-input:focus {
+            border-color: #10b981;
+        }
+
+        .search-clear-btn {
+            position: absolute;
+            right: 12px;
+            top: 50%;
+            transform: translateY(-50%);
+            background: none;
+            border: none;
+            color: #64748b;
+            cursor: pointer;
+            display: none;
+        }
+
+        /* Filter Pills */
+        .filter-pills {
+            display: flex;
+            gap: 8px;
+            overflow-x: auto;
+            padding-bottom: 2px;
+        }
+
+        .filter-pills::-webkit-scrollbar { display: none; }
+
+        .pill {
+            background: #16181d;
+            border: 1px solid #22262e;
+            color: #949ba8;
+            padding: 6px 14px;
+            border-radius: 20px;
+            font-size: 12px;
+            font-weight: 600;
+            white-space: nowrap;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        .pill.active {
+            background: #10b981;
+            border-color: #10b981;
+            color: #ffffff;
+        }
+
+        .content-area {
+            flex: 1;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .view-panel {
+            position: absolute;
+            inset: 0;
+            display: flex;
+            flex-direction: column;
+            transition: transform 0.28s cubic-bezier(0.4, 0, 0.2, 1);
+            background: #0b0c0e;
+        }
+
+        #thread-list-panel {
+            transform: translateX(0);
+        }
+
+        #thread-detail-panel {
+            transform: translateX(100%);
+            z-index: 5;
+            position:fixed;
+            top: 0;
+            
+        }
+
+        .phone-frame.in-thread #thread-list-panel {
+            transform: translateX(-28%);
+        }
+
+        .phone-frame.in-thread #thread-detail-panel {
+            transform: translateX(0);
+            max-width: 420px;
+            margin: auto;
+            z-index:600;
+        }
+
+        .group-list, .thread-messages {
+            flex: 1;
+            overflow-y: auto;
+            padding: 12px;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        .group-list::-webkit-scrollbar, .thread-messages::-webkit-scrollbar {
+            display: none;
+        }
+
+        .group-card {
+            background: #121418;
+            border: 1px solid #1a1e24;
+            border-radius: 16px;
+            padding: 12px 14px;
+            display: flex;
+            gap: 12px;
+            cursor: pointer;
+            transition: background 0.15s ease;
+        }
+
+        .group-card:hover {
+            background: #181b21;
+        }
+
+        .group-card.has-unread {
+            background: #10211a;
+            border-color: #1a4233;
+        }
+
+        .avatar-box {
+            width: 44px;
+            height: 44px;
+            border-radius: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: bold;
+            color: #ffffff;
+            position: relative;
+            flex-shrink: 0;
+        }
+
+        .unread-indicator {
+            position: absolute;
+            top: -4px;
+            right: -4px;
+            background: #10b981;
+            color: #ffffff;
+            font-size: 10px;
+            font-weight: 800;
+            padding: 2px 6px;
+            border-radius: 10px;
+            border: 2px solid #0b0c0e;
+        }
+
+        .card-info {
+            flex: 1;
+            min-width: 0;
+        }
+
+        .card-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: baseline;
+            margin-bottom: 4px;
+        }
+
+        .card-name {
+            font-size: 13px;
+            font-weight: 600;
+            color: #e2e8f0;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .has-unread .card-name {
+            font-weight: 800;
+            color: #ffffff;
+        }
+
+        .card-time {
+            font-size: 10px;
+            color: #64748b;
+            flex-shrink: 0;
+            margin-left: 8px;
+        }
+
+        .has-unread .card-time {
+            color: #34d399;
+            font-weight: 600;
+        }
+
+        .card-preview {
+            font-size: 16px;
+            color: #94a3b8;
+            line-height: 1.4;
+            display: -webkit-box;
+            -webkit-line-clamp: 2;
+            -webkit-box-orient: vertical;
+            overflow: hidden;
+        }
+
+        /* Chat Bubbles */
+        .chat-bubble {
+            background: #16191e;
+            border: 1px solid #222630;
+            border-radius: 18px;
+            padding: 12px 14px;
+            max-width: 88%;
+            position: relative;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.2);
+        }
+
+        .chat-bubble.unread-bubble {
+            border-color: #10b981;
+            background: #0f221b;
+        }
+
+        .bubble-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 6px;
+            padding-bottom: 4px;
+            border-bottom: 1px solid rgba(255,255,255,0.05);
+        }
+
+        .ref-badge {
+            background: rgba(16, 185, 129, 0.15);
+            color: #34d399;
+            font-size: 11px;
+            font-weight: 700;
+            padding: 2px 8px;
+            border-radius: 6px;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+
+        .ref-badge:hover {
+            background: rgba(16, 185, 129, 0.25);
+        }
+
+        .delete-btn {
+            background: none;
+            border: none;
+            color: #64748b;
+            font-size: 10px;
+            cursor: pointer;
+        }
+
+        .delete-btn:hover {
+            color: #f43f5e;
+        }
+
+        .bubble-text {
+            font-size: 14px;
+            color: #e2e8f0;
+            line-height: 1.5;
+            user-select: text;
+        }
+
+        .bubble-time {
+            font-size: 10px;
+            color: #64748b;
+            text-align: right;
+            margin-top: 6px;
+        }
+
+        .fab {
+            position: absolute;
+            bottom: 22px;
+            right: 20px;
+            width: 52px;
+            height: 52px;
+            border-radius: 50%;
+            background: #10b981;
+            color: #ffffff;
+            border: none;
+            box-shadow: 0 8px 24px rgba(16, 185, 129, 0.45);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            transition: transform 0.2s, background 0.2s;
+            z-index: 20;
+        }
+
+        .fab:hover {
+            transform: scale(1.06);
+            background: #059669;
+        }
+
+        /* Modals & Overlays */
+        .modal-overlay {
+            position: absolute;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.78);
+            backdrop-filter: blur(5px);
+            z-index: 30;
+            display: flex;
+            flex-direction: column;
+            justify-content: flex-end;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.25s ease;
+        }
+        .empty-search{
+            display: flex;
+            text-align: center;
+            font-size: small;
+            color: grey;
+            font-style: italic;
+            width: 100%; 
+        }
+
+        .modal-overlay.open {
+            opacity: 1;
+            pointer-events: auto;
+        }
+
+        .modal-sheet {
+            background: #121418;
+            border-top-left-radius: 24px;
+            border-top-right-radius: 24px;
+            border-top: 1px solid #22262e;
+            padding: 20px;
+            max-height: 90%;
+            display: flex;
+            flex-direction: column;
+            transform: translateY(100%);
+            transition: transform 0.25s cubic-bezier(0.1, 0.9, 0.2, 1);
+        }
+
+        .modal-overlay.open .modal-sheet {
+            transform: translateY(0);
+        }
+
+        .modal-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding-bottom: 12px;
+            border-bottom: 1px solid #1d2128;
+            margin-bottom: 14px;
+        }
+
+        .modal-title {
+            font-weight: 700;
+            font-size: 15px;
+            color: #ffffff;
+        }
+
+        .form-group {
+            margin-bottom: 12px;
+        }
+
+        .form-label {
+            display: block;
+            font-size: 11px;
+            font-weight: 600;
+            color: #94a3b8;
+            margin-bottom: 4px;
+        }
+
+        .form-input, .form-select {
+            width: 100%;
+            background: #090a0c;
+            border: 1px solid #22262e;
+            border-radius: 12px;
+            padding: 10px;
+            font-size: 16px;
+            color: #ffffff;
+            outline: none;
+        }
+
+        .form-input:focus, .form-select:focus {
+            border-color: #10b981;
+        }
+
+        .btn-primary {
+            width: 100%;
+            background: #10b981;
+            color: #ffffff;
+            font-weight: 700;
+            font-size: 12px;
+            padding: 12px;
+            border: none;
+            border-radius: 12px;
+            cursor: pointer;
+            transition: background 0.2s;
+            margin-top: 8px;
+        }
+
+        .btn-primary:hover {
+            background: #059669;
+        }
+
+        /* Analytics Grid */
+        .analytics-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+            margin-bottom: 12px;
+        }
+
+        .stat-card {
+            background: #16191f;
+            border: 1px solid #222733;
+            padding: 12px;
+            border-radius: 12px;
+        }
+
+        .stat-title {
+            font-size: 10px;
+            color: #94a3b8;
+            text-transform: uppercase;
+            font-weight: 700;
+            letter-spacing: 0.5px;
+        }
+
+        .stat-val {
+            font-size: 15px;
+            font-weight: 800;
+            margin-top: 4px;
+        }
+
+        .text-rose { color: #f43f5e; }
+        .text-emerald { color: #34d399; }
+        .text-amber { color: #fbbf24; }
+
+        /* Toast */
+        .toast {
+            position: absolute;
+            top: 12px;
+            left: 16px;
+            right: 16px;
+            background: #10b981;
+            color: #ffffff;
+            padding: 12px;
+            border-radius: 16px;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.5);
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            z-index: 50;
+            transform: translateY(-150%);
+            transition: transform 0.3s cubic-bezier(0.1, 0.9, 0.2, 1);
+        }
+
+        .toast.show {
+            transform: translateY(0);
+        }
+
+        .toast-title { font-size: 12px; font-weight: 700; }
+        .toast-desc { font-size: 11px; opacity: 0.9; }
+
+        /* PWA Install Banner */
+        .pwa-banner {
+            background: #1e293b;
+            border-bottom: 1px solid #334155;
+            padding: 8px 12px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            font-size: 11px;
+            color: #e2e8f0;
+        }
+
+        .pwa-btn {
+            background: #10b981;
+            color: #ffffff;
+            border: none;
+            padding: 4px 10px;
+            border-radius: 8px;
+            font-size: 11px;
+            font-weight: 700;
+            cursor: pointer;
+        }
+        .contacts-sheet { max-height: min(82vh, 760px); display:flex; flex-direction:column; }
+        .contacts-summary { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:4px 0 16px; color:#94a3b8; font-size:13px; }
+        .contacts-count { color:#10b981; font-weight:800; }
+        .contacts-search { width:100%; background:#16181d; border:1px solid #292e38; border-radius:12px; padding:12px 14px; color:#fff; outline:none; font-size:14px; margin-bottom:12px; }
+        .contacts-search:focus,.contact-field:focus { border-color:#10b981; }
+        .contact-editor { background:#12151a; border:1px solid #252b34; border-radius:16px; padding:14px; margin-bottom:14px; }
+        .contact-editor-title { font-size:14px; font-weight:800; margin-bottom:12px; }
+        .contact-field { width:100%; background:#090b0e; border:1px solid #292e38; border-radius:10px; padding:12px; color:#fff; outline:none; font-size:14px; margin-bottom:9px; }
+        .contact-form-actions { display:flex; gap:8px; }
+        .contact-action { flex:1; border:0; border-radius:10px; padding:11px; font-weight:800; font-size:13px; cursor:pointer; }
+        .contact-save { background:#10b981; color:#fff; }
+        .contact-cancel { background:#252a33; color:#cbd5e1; }
+        .contacts-list { overflow-y:auto; min-height:80px; padding-right:2px; }
+        .contact-row { display:flex; align-items:center; gap:11px; padding:12px 2px; border-bottom:1px solid #20242b; }
+        .contact-avatar { width:42px; height:42px; flex:0 0 42px; display:grid; place-items:center; border-radius:14px; background:linear-gradient(145deg,#064e3b,#10b981); color:#fff; font-size:15px; font-weight:900; }
+        .contact-info { min-width:0; flex:1; }
+        .contact-name { font-size:14px; font-weight:750; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+        .contact-phone { color:#8993a3; font-size:12px; margin-top:4px; }
+        .contact-actions { display:flex; gap:6px; }
+        .contact-action-icon { width:34px; height:34px; border:1px solid #2a303a; border-radius:10px; background:#171b21; color:#cbd5e1; display:grid; place-items:center; cursor:pointer; }
+        .contact-action-icon.delete { color:#fb7185; }
+        .contacts-empty { text-align:center; color:#778293; font-size:13px; padding:28px 10px; }
+    </style>
+</head>
+<body>
+
+    <div id="phone-frame" class="phone-frame">
+        
+        <!-- PWA Install Prompt Banner -->
+        <div id="pwa-install-banner" class="pwa-banner" style="display: none;">
+            <span>Install <strong>Messages</strong> as app?</span>
+            <button class="pwa-btn" onclick="triggerPwaInstall()">Install</button>
+        </div>
+
+        <!-- Status Bar -->
+
+        <!-- Header -->
+        <div class="app-header" style="position: relative;">
+            <div class="header-top">
+                <div class="header-title-area">
+                    <h1>Messages</h1>
+                    <span id="unread-count" class="badge-count">0</span>
+                </div>
+                <div class="header-actions">
+                    <button onclick="openContacts()" class="icon-btn" title="Manage contacts" aria-label="Manage contacts">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="10" cy="7" r="4"/><path d="M20 8v6m-3-3h6"/></svg>
+                    </button>
+                    <button onclick="triggerPwaInstall()" class="icon-btn" title="Install App">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                            <polyline points="7 10 12 15 17 10"></polyline>
+                            <line x1="12" y1="15" x2="12" y2="3"></line>
+                        </svg>
+                    </button>
+                    <button onclick="triggerRandomSimulatedMsg()" class="icon-btn" title="Simulate Incoming Message">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <path d="M21.5 12H16l-3 6-4-12-3 6H2.5"></path>
+                        </svg>
+                    </button>
+                    <button onclick="markAllRead()" class="icon-btn" title="Mark All Read">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <polyline points="20 6 9 17 4 12"></polyline>
+                        </svg>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Search Input -->
+            <div class="search-box" style="position: relative;">
+                <svg class="search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <circle cx="11" cy="11" r="8"></circle>
+                    <line x1="21" y1="21" x2="16.65" y2="16.65"></line> 
+                </svg>
+                <input type="tel" id="search-input" class="search-input" placeholder="Search contact" oninput="handleSearch()">
+                <button id="search-clear" class="search-clear-btn" onclick="clearSearch()">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <line x1="18" y1="6" x2="6" y2="18"></line>
+                        <line x1="6" y1="6" x2="18" y2="18"></line>
+                    </svg>
+                </button>
+
+                <style>
+                    .search-results{
+                        display:none;
+                        flex-direction: column;
+                        gap:5px;
+                        padding:10px;
+                        border-bottom-left-radius: 10px;
+                        border-bottom-right-radius: 10px;
+                        position: absolute;
+                        top:40px;
+                        z-index:90;
+                        background:#050608;
+                        overflow: auto;
+                        max-height: 400px;
+                        width: 100%;
+    
+                    }
+                    .search-result{
+                        display: flex;
+                        font-size: 15px;
+                        gap:5px;
+                        justify-content: space-around;
+                        background: rgb(13, 14, 19);
+                        padding:15px 5px;
+                        border-radius: 6px;
+                        cursor: pointer;
+                        &:active{scale:0.98; background:rgb(20, 29, 46)}
+                        b{
+                            color:rgba(22, 186, 8, 0.459)
+                        }
+                    }
+                </style>
+                <div class="search-results" id="searchResults">
+
+
+                </div>
+            </div>
+
+
+
+            <!-- Filter Pills -->
+            <div class="filter-pills">
+                <button class="pill active" onclick="setFilter('all', this)">All</button>
+                <button class="pill" onclick="setFilter('mpesa', this)">M-PESA</button>
+                <button class="pill" onclick="setFilter('banking', this)">Banking</button>
+                <button class="pill" onclick="setFilter('security', this)">Security</button>
+                <button class="pill" onclick="setFilter('voicemail', this)">VoiceMail</button>
+            </div>
+        </div>
+
+        <div class="content-area">
+            <!-- Panel 1: Thread List View -->
+            <div id="thread-list-panel" class="view-panel">
+                <div id="group-list" class="group-list"></div>
+            </div>
+
+            <!-- Panel 2: Thread Detail View -->
+            <div id="thread-detail-panel" class="view-panel">
+                <div style="padding: 12px; background: #121418; border-bottom: 1px solid #1f232b; display: flex; align-items: center; justify-content: space-between;">
+                    <div style="display: flex; align-items: center; gap: 10px;">
+                        <button class="icon-btn" onclick="closeThread()">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <line x1="19" y1="12" x2="5" y2="12"></line>
+                                <polyline points="12 19 5 12 12 5"></polyline>
+                            </svg>
+                        </button>
+                        <div id="thread-avatar" class="avatar-box" style="width: 36px; height: 36px;">M</div>
+                        <div>
+                            <div id="thread-title" style="font-weight: 700; font-size: 13px; color: #ffffff;">M-PESA</div>
+                            <div id="thread-subtitle" style="font-size: 11px; color: #64748b;">Thread Messages</div>
+                        </div>
+                    </div>
+                    <button onclick="deleteCurrentThread()" style="font-size: 11px; color: #f43f5e; background: rgba(244, 63, 94, 0.1); border: none; padding: 4px 8px; border-radius: 6px; cursor: pointer;">Clear All</button>
+                </div>
+                <div id="thread-messages" class="thread-messages"></div>
+            </div>
+        </div>
+
+        <!-- FAB: Create Transaction -->
+        <button class="fab" onclick="openComposeModal()" title="Create M-PESA Transaction">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                <line x1="12" y1="5" x2="12" y2="19"></line>
+                <line x1="5" y1="12" x2="19" y2="12"></line>
+            </svg>
+        </button>
+
+        <!-- Compose Modal -->
+        <div id="compose-modal" class="modal-overlay" onclick="closeModalOnOverlay(event, 'compose-modal')">
+            <div class="modal-sheet">
+                <div class="modal-header">
+                    <span class="modal-title">SIM Toolkit</span>
+                    <button class="icon-btn" style="width: 28px; height: 28px;" onclick="closeModal('compose-modal')">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <line x1="18" y1="6" x2="6" y2="18"></line>
+                            <line x1="6" y1="6" x2="18" y2="18"></line>
+                        </svg>
+                    </button>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label">Recipient</label>
+                    <input type="text" id="compose-name" class="form-input" placeholder="e.g. ">
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label">Phone Number / Account</label>
+                    <input type="tel" id="compose-phone" class="form-input" placeholder="e.g. 0712345678">
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label">Amount (Ksh)</label>
+                    <input type="number" id="compose-amount" class="form-input" placeholder="e.g. 2500" min="1">
+                </div>
+
+                <button class="btn-primary" onclick="sendTransactionMsg()">
+                    Send
+                </button>
+            </div>
+        </div>
+
+        <!-- Analytics Modal -->
+        <div id="analytics-modal" class="modal-overlay" onclick="closeModalOnOverlay(event, 'analytics-modal')">
+            <div class="modal-sheet">
+                <div class="modal-header">
+                    <span class="modal-title">M-PESA Financial Analytics</span>
+                    <button class="icon-btn" style="width: 28px; height: 28px;" onclick="closeModal('analytics-modal')">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <line x1="18" y1="6" x2="6" y2="18"></line>
+                            <line x1="6" y1="6" x2="18" y2="18"></line>
+                        </svg>
+                    </button>
+                </div>
+
+                <div class="analytics-grid">
+                    <div class="stat-card">
+                        <div class="stat-title">Total Sent</div>
+                        <div id="analytics-sent" class="stat-val text-rose">Ksh 0.00</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-title">Total Received</div>
+                        <div id="analytics-received" class="stat-val text-emerald">Ksh 0.00</div>
+                    </div>
+                </div>
+
+                <div class="stat-card" style="margin-bottom: 12px;">
+                    <div style="display: flex; justify-content: space-between; font-size: 12px;">
+                        <span style="color: #94a3b8;">Total Transaction Fees</span>
+                        <span id="analytics-fees" class="text-amber" style="font-weight: 700;">Ksh 0.00</span>
+                    </div>
+                </div>
+
+                <button class="form-input" style="cursor: pointer;" onclick="closeModal('analytics-modal')">
+                    Close Analytics
+                </button>
+            </div>
+        </div>
+
+        <!-- Toast Notification -->
+        <div id="toast" class="toast">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
+                <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
+            </svg>
+            <div>
+                <div id="toast-title" class="toast-title">Notification</div>
+                <div id="toast-desc" class="toast-desc">Message details</div>
+            </div>
+        </div>
+
+    </div>
+
+    <div id="contacts-modal" class="modal-overlay" onclick="closeModalOnOverlay(event, 'contacts-modal')">
+        <div class="modal-sheet contacts-sheet" onclick="event.stopPropagation()">
+            <div class="modal-header">
+                <span class="modal-title">Saved contacts</span>
+                <button class="icon-btn" style="width:28px;height:28px;" onclick="closeModal('contacts-modal')" aria-label="Close">×</button>
+            </div>
+            <div class="contacts-summary"><span>Manage numbers used in message search</span><span class="contacts-count" id="contacts-count">0 contacts</span></div>
+            <div class="contact-editor">
+                <div class="contact-editor-title" id="contact-editor-title">Add a contact</div>
+                <input id="contact-name" class="contact-field" type="text" maxlength="70" placeholder="Contact name" autocomplete="off">
+                <input id="contact-phone" class="contact-field" type="tel" maxlength="16" placeholder="Phone number" autocomplete="off">
+                <div class="contact-form-actions">
+                    <button id="contact-save-button" class="contact-action contact-save" onclick="saveContact()">Save contact</button>
+                    <button id="contact-cancel-button" class="contact-action contact-cancel" onclick="resetContactForm()" style="display:none;">Cancel</button>
+                </div>
+            </div>
+            <input id="contacts-filter" class="contacts-search" type="search" placeholder="Find a saved contact" oninput="renderContacts()">
+            <div id="contacts-list" class="contacts-list"></div>
+        </div>
+    </div>
+
+    <script>
+        let activeFilter = 'all';
+        let currentOpenGroupKey = null;
+        window.num_dict = window.num_dict || [];
+        if (window.AndroidNumbers) {
+            try { window.num_dict = JSON.parse(AndroidNumbers.loadNumbers()); } catch (e) { window.num_dict = []; }
+        }
+        let num_dict = window.num_dict;
+
+        function persistNumbers() {
+            if (window.AndroidNumbers) AndroidNumbers.saveNumbers(JSON.stringify(num_dict));
+            window.num_dict = num_dict;
+        }
+
+        let editingContactIndex = null;
+
+        function openContacts() {
+            resetContactForm();
+            document.getElementById('contacts-filter').value = '';
+            renderContacts();
+            document.getElementById('contacts-modal').classList.add('open');
+        }
+
+        function addSavedNumber() { openContacts(); document.getElementById('contact-name').focus(); }
+
+        function resetContactForm() {
+            editingContactIndex = null;
+            document.getElementById('contact-name').value = '';
+            document.getElementById('contact-phone').value = '';
+            document.getElementById('contact-editor-title').textContent = 'Add a contact';
+            document.getElementById('contact-save-button').textContent = 'Save contact';
+            document.getElementById('contact-cancel-button').style.display = 'none';
+        }
+
+        function saveContact() {
+            const name = document.getElementById('contact-name').value.trim();
+            const phone = document.getElementById('contact-phone').value.trim().replace(/\s+/g, '');
+            if (!name) { showToast('Name required', 'Enter the contact name'); return; }
+            if (!/^[+0-9]{7,15}$/.test(phone)) { showToast('Invalid number', 'Enter a valid phone number'); return; }
+            const duplicate = num_dict.findIndex((n, i) => n.phone === phone && i !== editingContactIndex);
+            if (duplicate >= 0) { showToast('Number already saved', 'Edit the existing contact instead'); return; }
+            const contact = { name, phone };
+            if (editingContactIndex === null) num_dict.push(contact);
+            else num_dict[editingContactIndex] = contact;
+            persistNumbers();
+            resetContactForm();
+            renderContacts();
+            showToast('Contact saved', `${name} ${phone}`);
+        }
+
+        function editContact(index) {
+            const contact = num_dict[index];
+            if (!contact) return;
+            editingContactIndex = index;
+            document.getElementById('contact-name').value = contact.name || '';
+            document.getElementById('contact-phone').value = contact.phone || '';
+            document.getElementById('contact-editor-title').textContent = 'Edit contact';
+            document.getElementById('contact-save-button').textContent = 'Save changes';
+            document.getElementById('contact-cancel-button').style.display = 'block';
+            document.getElementById('contact-name').focus();
+        }
+
+        function deleteContact(index) {
+            const contact = num_dict[index];
+            if (!contact || !confirm(`Delete ${contact.name} from saved contacts?`)) return;
+            num_dict.splice(index, 1);
+            persistNumbers();
+            if (editingContactIndex === index) resetContactForm();
+            else if (editingContactIndex !== null && editingContactIndex > index) editingContactIndex--;
+            renderContacts();
+            showToast('Contact deleted', `${contact.name} was removed`);
+        }
+
+        function renderContacts() {
+            const list = document.getElementById('contacts-list');
+            if (!list) return;
+            const query = (document.getElementById('contacts-filter').value || '').toLowerCase().trim();
+            const matches = num_dict.map((contact, index) => ({ contact, index })).filter(({contact}) =>
+                (contact.name || '').toLowerCase().includes(query) || (contact.phone || '').includes(query)
+            );
+            document.getElementById('contacts-count').textContent = `${num_dict.length} ${num_dict.length === 1 ? 'contact' : 'contacts'}`;
+            if (!matches.length) {
+                list.innerHTML = `<div class="contacts-empty">${num_dict.length ? 'No contacts match your search.' : 'No saved contacts yet. Add one above.'}</div>`;
+                return;
+            }
+            list.innerHTML = matches.map(({contact, index}) => {
+                const name = escapeHtml(String(contact.name || 'Unnamed'));
+                const phone = escapeHtml(String(contact.phone || ''));
+                const initials = escapeHtml(String(contact.name || '?').trim().split(/\s+/).slice(0,2).map(part => part[0] || '').join('').toUpperCase());
+                return `<div class="contact-row"><div class="contact-avatar">${initials || '?'}</div><div class="contact-info"><div class="contact-name">${name}</div><div class="contact-phone">${phone}</div></div><div class="contact-actions"><button class="contact-action-icon" onclick="editContact(${index})" aria-label="Edit ${name}" title="Edit"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"/></svg></button><button class="contact-action-icon delete" onclick="deleteContact(${index})" aria-label="Delete ${name}" title="Delete"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M8 6V4h8v2m3 0-1 14H6L5 6m4 4v6m6-6v6"/></svg></button></div></div>`;
+            }).join('');
+        }
+
+        const senderGroups = {
+            'mpesa': {
+                name: 'M-PESA',
+                category: 'mpesa',
+                color: '#10b981',
+                svgIcon: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>`
+            },
+            'voicemail': {
+                name: 'VoiceMail',
+                category: 'voicemail',
+                color: '#3b82f6',
+                svgIcon: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="5.5" cy="11.5" r="4.5"/><circle cx="18.5" cy="11.5" r="4.5"/><line x1="5.5" y1="16" x2="18.5" y2="16"/></svg>`
+            },
+            'banking': {
+                name: 'Equity Bank',
+                category: 'banking',
+                color: '#f59e0b',
+                svgIcon: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 21h18M3 10h18M5 6l7-3 7 3M4 10v11M20 10v11M8 14v3M12 14v3M16 14v3"/></svg>`
+            },
+            'security': {
+                name: 'Auth Codes',
+                category: 'security',
+                color: '#8b5cf6',
+                svgIcon: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>`
+            },
+            'promo': {
+                name: 'Safaricom Offers',
+                category: 'promo',
+                color: '#ec4899',
+                svgIcon: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>`
+            },
+            'Airtel': {
+                name: 'Airtel',
+                category: 'promo',
+                color: '#ec4899',
+                svgIcon: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>`
+            },
+            'hf': {
+                name: 'HUSTLERFUND',
+                category: 'banking',
+                color: '#ec4899',
+                svgIcon: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 21h18M3 10h18M5 6l7-3 7 3M4 10v11M20 10v11M8 14v3M12 14v3M16 14v3"/></svg>`
+                },
+
+            'kn': {
+                name: 'KONNECT',
+                category: 'banking',
+                color: '#ec4859',
+                svgIcon: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 21h18M3 10h18M5 6l7-3 7 3M4 10v11M20 10v11M8 14v3M12 14v3M16 14v3"/></svg>`
+                },
+            'power': {
+                name: 'KENYA_POWER',
+                category: 'KENYA_POWER',
+                color: '#10b981',
+                svgIcon: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>`
+            },
+
+        };
+
+        function generateRefCode(prefix) {
+            const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+            let res = prefix || 'Q';
+            for (let i = 0; i < 8; i++) {
+                res += chars.charAt(Math.floor(Math.random() * chars.length));
+            }
+            return res;
+        }
+
+        let messageStore = [
+            {
+                id: 'm1',
+                groupKey: 'mpesa',
+                text: 'UFH82910X Confirmed. Ksh240.00 sent to JAMES OWINO 0749108980 on 14/12/26 at 11:20 AM. New M-PESA balance is Ksh2,850.00. Transaction cost Ksh23.00.Track your sales on M-PESA business App. Download <span style="color:#0093ff; cursor:pointer;text-decoration:underline">https://bit.ly/4mcTyU2</span>',
+                time: '11:20 AM',
+                unread: true,
+                code: 'QFH82910X',
+                amount: 2400,
+                type: 'sent'
+            },
+            {
+                id: 'm2',
+                groupKey: 'mpesa',
+                text: 'UFG31849A Confirmed. Ksh15.00 sent to AIRTEL MONEY for account 254106903141 on 14/12/26 at 11:09 AM. New M-PESA balance is Ksh.3,157.00. Transaction cost Ksh0.00.',
+                time: '11:09 AM',
+                unread: false,
+                code: 'UFG31849A',
+                amount: 15,
+                type: 'sent'
+            },
+            {
+                id: 'm11',
+                groupKey: 'mpesa',
+                text: 'UFYURTWE9O Confirmed. You received Ksh 50.00 from MARY ATIENO on 23/09/26 at 4:15 PM. New balance Ksh 15,250.00.Track your sales on M-PESA business App. Download <span style="color:#0093ff; cursor:pointer;text-decoration:underline">https://bit.ly/4mcTyU2</span>',
+                time: 'Yesterday',
+                unread: false,
+                code: 'QFG31849A',
+                amount: 50,
+                type: 'received'
+            },
+            {
+                id: 'm3',
+                groupKey: 'voicemail',
+                text: 'You have 2 new voicemails from +254700780921. Call 111 to listen.',
+                time: '09:45 AM',
+                unread: true
+            },
+            {
+                id: 'm4',
+                groupKey: 'banking',
+                text: 'Alert: Your Equity A/C 146723****221 has been credited with Ksh 1,500.00 on 14/12/26 10:15 AM. Ref: PAYROLL-NOV.',
+                time: '10:15 AM',
+                unread: true,
+                code: 'EQ-88192'
+            },
+            {
+                id: 'm5',
+                groupKey: 'security',
+                text: '749201 is your WhatsApp verification code. Do not share this code with anyone.',
+                time: '08:30 AM',
+                unread: false,
+                code: '749201'
+            }
+            ,
+            {
+                id: 'm6',
+                groupKey: 'Airtel',
+                text: 'Just for You! Get 120 Mins for Airtel calls + 100 AllNet mins @80 Bob, valid 7 days. Dial *544# sasa uongee bila limits wiki nzima!',
+                time: '08:23 AM',
+                unread: false,
+
+            },
+            {
+                id: 'm7',
+                groupKey: 'kn',
+                text: 'Thanks for purchasing KUMI plan. Your subscription ID: TY98UY0945. Avoid MPESA Failure. Buy now & choose activate later. If you choose activate later, open subscriptions in our portal and Tap Activate when ready.',
+                time: '08:09 AM',
+                unread: true,
+            },
+            {
+                id: 'm8',
+                groupKey: 'kn',
+                text: 'Thanks for purchasing KUMI plan. Your subscription ID: 76847YTUE0. Avoid MPESA Failure. Buy now & choose activate later. If you choose activate later, open subscriptions in our portal and Tap Activate when ready.',
+                time: 'yesterday',
+                unread: true,
+            },
+            {
+                id: 'm9',
+                groupKey: 'hf',
+                text: 'Did you know? Making partial payments regularly helps maintain a healthy Hustler Fund rating. Dial *254# to pay Ksh 300. Thankyou.',
+                time: '08:01 AM',
+                unread: true,
+            },
+            {
+                id: 'm10',
+                groupKey: 'power',
+                text: 'Dear Customer, dont wait till power runs out. With MyPowerApp, buy tokens anytime, anywhere , in seconds. Avoid delays. Download now from Google Play or App Store and stay connected.',
+                time: '06:19 AM',
+                unread: true,
+            }
+
+        ];
+
+        if (window.AndroidMessages) {
+            try {
+                const savedMessages = JSON.parse(AndroidMessages.loadMessages());
+                if (Array.isArray(savedMessages)) messageStore = savedMessages;
+                else AndroidMessages.saveMessages(JSON.stringify(messageStore));
+            } catch (e) {
+                AndroidMessages.saveMessages(JSON.stringify(messageStore));
+            }
+        }
+
+        function saveMessages() {
+            if (window.AndroidMessages) AndroidMessages.saveMessages(JSON.stringify(messageStore));
+        }
+
+        function getGroupedSummary() {
+            const summary = {};
+            Object.keys(senderGroups).forEach(key => {
+                const groupMsgs = messageStore.filter(m => m.groupKey === key);
+                if (groupMsgs.length > 0) {
+                    const unreadCount = groupMsgs.filter(m => m.unread).length;
+                    summary[key] = {
+                        ...senderGroups[key],
+                        messages: groupMsgs,
+                        unreadCount: unreadCount,
+                        latestMessage: groupMsgs[0]
+                    };
+                }
+            });
+            return summary;
+        }
+
+        function renderGroupList() {
+            const container = document.getElementById('group-list');
+            const searchVal = document.getElementById('search-input').value.toLowerCase().trim();
+            const summaries = getGroupedSummary();
+
+            let totalUnread = 0;
+            Object.values(summaries).forEach(s => totalUnread += s.unreadCount);
+            document.getElementById('unread-count').textContent = totalUnread;
+
+            let groupKeys = Object.keys(summaries);
+
+            if (activeFilter !== 'all') {
+                groupKeys = groupKeys.filter(k => senderGroups[k].category === activeFilter);
+            }
+
+            if (searchVal) {
+                groupKeys = groupKeys.filter(k => {
+                    const g = summaries[k];
+                    const matchName = g.name.toLowerCase().includes(searchVal);
+                    const matchMsg = g.messages.some(m => m.text.toLowerCase().includes(searchVal));
+                    return matchName || matchMsg;
+                });
+            }
+
+            if (groupKeys.length === 0) {
+                container.innerHTML = `
+                    <div style="text-align: center; padding: 40px; color: #64748b; font-size: 12px;">
+                        No conversations found
+                    </div>
+                `;
+                return;
+            }
+
+            container.innerHTML = groupKeys.map(key => {
+                const group = summaries[key];
+                const latest = group.latestMessage;
+
+                return `
+                    <div class="group-card ${group.unreadCount > 0 ? 'has-unread' : ''}" onclick="openThread('${key}')">
+                        <div class="avatar-box" style="background: ${group.color}">
+                            ${group.svgIcon}
+                            ${group.unreadCount > 0 ? `<div class="unread-indicator">${group.unreadCount}</div>` : ''}
+                        </div>
+                        <div class="card-info">
+                            <div class="card-header">
+                                <span class="card-name">${escapeHtml(group.name)}</span>
+                                <span class="card-time">${latest.time}</span>
+                            </div>
+                            <div class="card-preview">${escapeHtml(latest.text)}</div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+
+
+        function openThread(groupKey) {
+            currentOpenGroupKey = groupKey;
+            const groupInfo = senderGroups[groupKey];
+            let msgs = messageStore.filter(m => m.groupKey === groupKey);
+            msg = msgs.reverse()
+
+            msgs.forEach(m => m.unread = false);
+            saveMessages();
+
+            document.getElementById('thread-title').textContent = groupInfo.name;
+            document.getElementById('thread-subtitle').textContent = `${msgs.length} message${msgs.length !== 1 ? 's' : ''}`;
+            
+            const avatar = document.getElementById('thread-avatar');
+            avatar.style.background = groupInfo.color;
+            avatar.innerHTML = groupInfo.svgIcon;
+
+            const container = document.getElementById('thread-messages');
+            container.innerHTML = msgs.map(m => `
+                <div class="chat-bubble ${m.unread ? 'unread-bubble' : ''}">
+                    <div class="bubble-header">
+                        ${m.code ? `
+                            <span class="ref-badge" onclick="copyCode('${m.code}')">Ref: ${m.code} </span>
+                        ` : `<span></span>`}
+                        <button class="delete-btn" onclick="deleteSingleMessage('${m.id}')">Delete</button>
+                    </div>
+                    <div class="bubble-text">${m.text}</div>
+                    <div class="bubble-time">${m.time}</div>
+                </div>
+            `).join('');
+
+            document.getElementById('phone-frame').classList.add('in-thread');
+            renderGroupList();
+           container.scrollTo(0, container.scrollHeight)
+
+            
+        }
+
+        function closeThread() {
+            document.getElementById('phone-frame').classList.remove('in-thread');
+            currentOpenGroupKey = null;
+        }
+
+        function deleteSingleMessage(id) {
+            messageStore = messageStore.filter(m => m.id !== id);
+            saveMessages();
+            if (currentOpenGroupKey) {
+                openThread(currentOpenGroupKey);
+            }
+            renderGroupList();
+            showToast('Deleted', 'Message removed');
+        }
+
+        function deleteCurrentThread() {
+            if (!currentOpenGroupKey) return;
+            messageStore = messageStore.filter(m => m.groupKey !== currentOpenGroupKey);
+            saveMessages();
+            closeThread();
+            renderGroupList();
+            showToast('Thread Cleared', 'All messages removed');
+        }
+
+        function openComposeModal() {
+            document.getElementById('compose-name').value = '';
+            document.getElementById('compose-phone').value = '';
+            document.getElementById('compose-amount').value = '';
+            document.getElementById('compose-modal').classList.add('open');
+        }
+
+        function calculateMpesaFee(amount) {
+            if (amount <= 100) return 0;
+            if (amount <= 500) return 7;
+            if (amount <= 1000) return 13;
+            if (amount <= 2500) return 23;
+            if (amount <= 5000) return 33;
+            return 55;
+        }
+
+        saveMessages();
+
+
+        function sendTransactionMsg() {
+            const name = document.getElementById('compose-name').value.trim() || 'ELIAS MUTURI';
+            const phone = document.getElementById('compose-phone').value.trim() || '0776889045';
+            const amountVal = parseFloat(document.getElementById('compose-amount').value) || 1000;
+
+            const refCode = generateRefCode('U');
+            const formattedAmount = amountVal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+            const fee = calculateMpesaFee(amountVal);
+
+            const now = new Date();
+            const dateStr = now.toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: '2-digit' });
+            const timeStr = now.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
+
+            const transactionText = `${refCode} Confirmed. Ksh${formattedAmount} sent to ${name.toUpperCase()} ${phone} on ${dateStr} at ${timeStr}. New M-PESA balance is Ksh1,457.00. Transaction cost Ksh${fee.toFixed(2)}. Track your sales on M-PESA business App. Download <span style="color:#0093ff; cursor:pointer;text-decoration:underline">https://bit.ly/4mcTyU2</span>`;
+
+            const newMsg = {
+                id: 'm_' + Date.now(),
+                groupKey: 'mpesa',
+                text: transactionText,
+                time: timeStr,
+                unread: true,
+                code: refCode,
+                amount: amountVal,
+                type: 'sent'
+            };
+
+            messageStore.unshift(newMsg);
+            saveMessages();
+            closeModal('compose-modal');
+            renderGroupList();
+            
+            if (currentOpenGroupKey === 'mpesa') {
+                openThread('mpesa');
+            }
+            showToast('M-PESA Sent', `Confirmed Ksh ${formattedAmount} to ${name.toUpperCase()}`);
+        }
+
+        function triggerRandomSimulatedMsg() {
+            const refCode = generateRefCode('R');
+            const now = new Date();
+            const timeStr = now.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
+
+            const text = `${refCode} Confirmed. You received Ksh 3,500.00 from SARAH KIPROP on ${timeStr}. New balance Ksh 18,350.00.`;
+
+            messageStore.unshift({
+                id: 'm_' + Date.now(),
+                groupKey: 'mpesa',
+                text: text,
+                time: timeStr,
+                unread: true,
+                code: refCode,
+                amount: 3500,
+                type: 'received'
+            });
+
+            saveMessages();
+            renderGroupList();
+            if (currentOpenGroupKey === 'mpesa') {
+                openThread('mpesa');
+            }
+            showToast('Incoming M-PESA', 'Received Ksh 3,500.00 from SARAH KIPROP');
+        }
+
+        function openAnalyticsModal() {
+            const mpesaMsgs = messageStore.filter(m => m.groupKey === 'mpesa');
+            let totalSent = 0;
+            let totalReceived = 0;
+            let totalFees = 0;
+
+            mpesaMsgs.forEach(m => {
+                if (m.type === 'sent' && m.amount) {
+                    totalSent += m.amount;
+                    totalFees += calculateMpesaFee(m.amount);
+                } else if (m.type === 'received' && m.amount) {
+                    totalReceived += m.amount;
+                }
+            });
+
+            document.getElementById('analytics-sent').textContent = 'Ksh ' + totalSent.toLocaleString('en-US', { minimumFractionDigits: 2 });
+            document.getElementById('analytics-received').textContent = 'Ksh ' + totalReceived.toLocaleString('en-US', { minimumFractionDigits: 2 });
+            document.getElementById('analytics-fees').textContent = 'Ksh ' + totalFees.toLocaleString('en-US', { minimumFractionDigits: 2 });
+            
+            document.getElementById('analytics-modal').classList.add('open');
+        }
+
+        function closeModal(id) {
+            document.getElementById(id).classList.remove('open');
+        }
+
+        function closeModalOnOverlay(e, id) {
+            if (e.target.id === id) closeModal(id);
+        }
+
+        function copyCode(str) {
+            const el = document.createElement('textarea');
+            el.value = str;
+            document.body.appendChild(el);
+            el.select();
+            document.execCommand('copy');
+            document.body.removeChild(el);
+            showToast('Copied', 'Ref Code: ' + str);
+        }
+
+        function showToast(title, desc) {
+            const toast = document.getElementById('toast');
+            document.getElementById('toast-title').textContent = title;
+            document.getElementById('toast-desc').textContent = desc;
+            toast.classList.add('show');
+            setTimeout(() => toast.classList.remove('show'), 2500);
+        }
+
+        function setFilter(filter, el) {
+            activeFilter = filter;
+            document.querySelectorAll('.filter-pills .pill').forEach(p => p.classList.remove('active'));
+            el.classList.add('active');
+            renderGroupList();
+        }
+
+        document.getElementById('search-input').addEventListener('keypress', (e)=>{
+            let key = e.key
+            if(!parseInt(key) && key !== '0'){
+                console.log('returning', key)
+                e.preventDefault()
+            }
+        })
+
+        function handleSearch() {
+            results = []
+            const val = document.getElementById('search-input').value;
+
+            console.log(val)
+
+
+            document.getElementById('search-clear').style.display = val ? 'block' : 'none';
+
+            document.getElementById('searchResults').style.display = val ? 'flex' : 'none';
+
+            if(val && val != 0){
+            num_dict.forEach(num=>{
+                console.log('found phone ', num.phone)
+                if((num.phone).includes(val)){
+                    let exists = results.includes(num)
+                    if(!exists) results.push(num);
+                    showResults(results)
+                    console.log(results, ' matching...')
+                }
+            })
+  
+
+            } if(results.length < 1 && val !== 0){  document.getElementById('searchResults').innerHTML = ' <span class="empty-search">No matching saved contact</span>';}
+            }
+
+
+        function inputData(name, phone){
+            openComposeModal()
+            setTimeout(() => {
+                document.getElementById('compose-name').value = name
+                document.getElementById('compose-phone').value = phone
+
+                // document.getElementById('compose-amount').focus()
+            }, 50);
+            document.getElementById('search-input').value = '';
+            hideResults()
+        }
+
+        function showResults(results){
+            console.log(results, 'in show')
+           const sDiv = document.getElementById('searchResults')
+           sDiv.innerHTML = ''
+           sDiv.style.display = 'flex'
+
+            if(!results){ sDiv.innerHTML = ' <span class="empty-search">No matching saved contact</span>'};
+            results.forEach(r=>{
+                const res = document.createElement('div')
+                res.classList.add('search-result')
+                res.setAttribute('onclick', `inputData('${r.name}','${r.phone}')`)
+                res.innerHTML = `
+                        <b>${r.name}</b>
+                        <span>${r.phone}</span>                  
+                `
+                sDiv.appendChild(res)
+            })
+        }
+
+        function hideResults(){
+            document.getElementById('searchResults').style.display = 'none'
+            document.getElementById('searchResults').innerHTML = ''
+        }
+
+
+        function clearSearch() {
+            document.getElementById('search-input').value = '';
+            document.getElementById('search-clear').style.display = 'none';
+          hideResults()            
+        }
+
+        function markAllRead() {
+            messageStore.forEach(m => m.unread = false);
+            saveMessages();
+            renderGroupList();
+            if (currentOpenGroupKey) openThread(currentOpenGroupKey);
+            showToast('All Read', 'Marked all messages as read');
+        }
+
+        function escapeHtml(str) {
+            return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#039;");
+        }
+
+        function updateClock() {
+            const now = new Date();
+            const hrs = String(now.getHours()).padStart(2, '0');
+            const mins = String(now.getMinutes()).padStart(2, '0');
+            // document.getElementById('current-clock').textContent = `${hrs}:${mins}`;
+        }
+
+        let deferredPrompt = null;
+        window.addEventListener('beforeinstallprompt', (e) => {
+            e.preventDefault();
+            deferredPrompt = e;
+            document.getElementById('pwa-install-banner').style.display = 'flex';
+        });
+
+        function triggerPwaInstall() {
+            if (deferredPrompt) {
+                deferredPrompt.prompt();
+                deferredPrompt.userChoice.then(() => {
+                    deferredPrompt = null;
+                    document.getElementById('pwa-install-banner').style.display = 'none';
+                });
+            } else {
+                showToast('Install App', 'To install: Open browser menu (â‹® or Share) and select "Add to Home Screen".');
+            }
+        }
+
+        // Register Service Worker from external file
+        if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.register('sw.js').catch(() => {});
+        }
+
+        window.addEventListener('DOMContentLoaded', () => {
+            renderGroupList();
+        });
+    </script>
+</body>
+</html>
