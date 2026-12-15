@@ -61,10 +61,20 @@ private class InterfaceUpdateManager(context: Context) {
     fun entryUrl(): String {
         return try {
             val version = activeFile.baseFile.takeIf { it.isFile }?.readText()?.trim().orEmpty()
-            if (!version.matches(Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,79}"))) return "file:///android_asset/index.html"
-            val entry = File(File(versions, version), "index.html").canonicalFile
-            val versionRoot = File(versions, version).canonicalFile
-            if (entry.isFile && entry.path.startsWith(versionRoot.path + File.separator)) Uri.fromFile(entry).toString() else "file:///android_asset/index.html"
+            val activeEntry = if (version.matches(Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,79}"))) File(versions, version).canonicalFile else null
+            if (activeEntry != null && File(activeEntry, "index.html").isFile) return Uri.fromFile(File(activeEntry, "index.html")).toString()
+            val fallback = versions.listFiles()?.filter { it.isDirectory && it.name.matches(Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,79}")) && File(it, "index.html").isFile }?.maxByOrNull { it.lastModified() }
+            if (fallback != null) {
+                val pointer = activeFile.startWrite()
+                try {
+                    pointer.write(fallback.name.toByteArray(Charsets.UTF_8))
+                    activeFile.finishWrite(pointer)
+                } catch (error: Exception) {
+                    activeFile.failWrite(pointer)
+                    throw error
+                }
+                Uri.fromFile(File(fallback, "index.html")).toString()
+            } else "file:///android_asset/index.html"
         } catch (_: Exception) { "file:///android_asset/index.html" }
     }
 
