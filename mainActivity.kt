@@ -5,6 +5,11 @@ import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.ProgressDialog
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.os.Build
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.DialogInterface
@@ -56,7 +61,7 @@ private class InterfaceUpdateManager(context: Context) {
     private val root = File(app.filesDir, "interface_updates")
     private val versions = File(root, "versions")
     private val activeFile = AtomicFile(File(root, "active_version"))
-    private val checked = AtomicBoolean(false)
+    private val checking = AtomicBoolean(false)
 
     fun entryUrl(): String {
         return try {
@@ -78,25 +83,29 @@ private class InterfaceUpdateManager(context: Context) {
         } catch (_: Exception) { "file:///android_asset/index.html" }
     }
 
-    fun checkForUpdates() {
-        if (!checked.compareAndSet(false, true)) return
+    fun checkForUpdates(onComplete: ((Boolean) -> Unit)? = null, expectedVersion: String? = null) {
+        if (!checking.compareAndSet(false, true)) {
+            onComplete?.invoke(false)
+            return
+        }
         executor.execute {
+            var activated = false
             try {
                 val manifest = JSONObject(String(fetchBytes(MANIFEST_URL, 1024 * 1024), Charsets.UTF_8))
                 val version = manifest.optString("version")
                 val entry = manifest.optString("entry", "index.html")
-                if (!version.matches(Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,79}"))) return@execute
+                if (!version.matches(Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,79}"))) throw IllegalArgumentException("Invalid update version")
+                if (expectedVersion != null && expectedVersion != version) throw IllegalArgumentException("The requested version is not available")
                 val current = activeFile.baseFile.takeIf { it.isFile }?.readText()?.trim().orEmpty()
                 if (version == current) return@execute
-                val files = manifest.optJSONArray("files") ?: return@execute
-                if (files.length() !in 1..100) return@execute
-                if (entry != "index.html" || !safeRelativePath(entry)) return@execute
+                val files = manifest.optJSONArray("files") ?: throw IllegalArgumentException("Update manifest is invalid")
+                if (files.length() !in 1..100 || entry != "index.html" || !safeRelativePath(entry)) throw IllegalArgumentException("Update manifest is invalid")
                 root.mkdirs()
                 versions.mkdirs()
                 val staging = File(versions, ".staging_" + version)
                 val destination = File(versions, version)
                 staging.deleteRecursively()
-                if (!staging.mkdirs()) return@execute
+                if (!staging.mkdirs()) throw IllegalStateException("Could not prepare update")
                 var totalBytes = 0L
                 var hasEntry = false
                 for (i in 0 until files.length()) {
@@ -127,7 +136,11 @@ private class InterfaceUpdateManager(context: Context) {
                     throw error
                 }
                 pruneVersions(version)
+                activated = true
             } catch (_: Exception) {
+            } finally {
+                checking.set(false)
+                onComplete?.invoke(activated)
             }
         }
     }
@@ -232,7 +245,7 @@ class MainActivity : Activity() {
             addJavascriptInterface(messageStorage, "AndroidMessages")
             addJavascriptInterface(ImportBridge(this@MainActivity), "AndroidImport")
             addJavascriptInterface(ContactsBridge(this@MainActivity), "AndroidContacts")
-            addJavascriptInterface(NotificationsBridge(this@MainActivity, this), "AndroidNotifications")
+            addJavascriptInterface(NotificationsBridge(this@MainActivity, this, interfaceUpdates), "AndroidNotifications")
 
             setBackgroundColor(Color.rgb(5, 6, 8))
 
@@ -285,8 +298,10 @@ class MainActivity : Activity() {
         setContentView(webView)
 
         webView?.loadUrl(interfaceUpdates.entryUrl())
+        handleNotificationIntent(intent)
 
         requestSmsPermissions()
+        requestNotificationPermission()
     }
 
     fun startMpesaImport() {
@@ -397,6 +412,44 @@ class MainActivity : Activity() {
         } catch (e: Exception) {
             return ImportOutcome(false, total = total, imported = imported, duplicates = duplicates, error = e.message ?: "An unexpected import error occurred.")
         }
+    }
+
+    private fun requestNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 101)
+        }
+    }
+
+    fun openNotification(type: String, version: String?) {
+        if (type.equals("app-download", true)) {
+            runOnUiThread {
+                AlertDialog.Builder(this)
+                    .setTitle("App update available")
+                    .setMessage(if (version.isNullOrBlank()) "Check for and download the latest app interface?" else "Download app interface version " + version + "?")
+                    .setPositiveButton("Download") { _, _ ->
+                        interfaceUpdates.checkForUpdates({ updated ->
+                            runOnUiThread {
+                                if (updated) webView?.post { webView?.loadUrl(interfaceUpdates.entryUrl()) }
+                                else Toast.makeText(this, "No matching update is available.", Toast.LENGTH_LONG).show()
+                            }
+                        }, version?.takeIf { it.isNotBlank() })
+                    }
+                    .setNegativeButton("Not now", null)
+                    .show()
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleNotificationIntent(intent)
+    }
+
+    private fun handleNotificationIntent(intent: Intent?) {
+        if (intent?.getBooleanExtra("open_notification", false) != true) return
+        intent.removeExtra("open_notification")
+        openNotification(intent.getStringExtra("notification_type") ?: "system", intent.getStringExtra("notification_version"))
     }
 
     private fun requestSmsPermissions() {
@@ -769,11 +822,52 @@ class MainActivity : Activity() {
 }
 
 
-private class NotificationsBridge(context: Context, private val webView: WebView) {
+private class NotificationsBridge(private val context: MainActivity, private val webView: WebView, private val interfaceUpdates: InterfaceUpdateManager) {
     private val preferences = context.getSharedPreferences("remote_notifications", Context.MODE_PRIVATE)
+    private val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+
+    init {
+        if (Build.VERSION.SDK_INT >= 26) {
+            notificationManager.createNotificationChannel(NotificationChannel(CHANNEL_ID, "Messages notifications", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                description = "App updates and important Messages notifications"
+            })
+        }
+    }
 
     @JavascriptInterface
     fun getCached(): String = preferences.getString("items", "[]") ?: "[]"
+
+    @JavascriptInterface
+    fun open(type: String, version: String?) {
+        context.runOnUiThread { context.openNotification(type, version) }
+    }
+
+    private fun showNativeNotification(item: JSONObject) {
+        val id = item.optString("id")
+        if (id.isBlank()) return
+        val type = item.optString("type", "system")
+        val data = item.optJSONObject("data") ?: JSONObject()
+        val version = data.optString("version").takeIf { it.isNotBlank() }
+        val intent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            putExtra("open_notification", true)
+            putExtra("notification_type", type)
+            putExtra("notification_version", version)
+        }
+        val pending = PendingIntent.getActivity(context, id.hashCode(), intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(context, CHANNEL_ID) else Notification.Builder(context)
+        val notification = builder
+            .setSmallIcon(context.applicationInfo.icon)
+            .setContentTitle(item.optString("title", "Messages"))
+            .setContentText(item.optString("body", ""))
+            .setStyle(Notification.BigTextStyle().bigText(item.optString("body", "")))
+            .setContentIntent(pending)
+            .setAutoCancel(true)
+            .setCategory(Notification.CATEGORY_MESSAGE)
+            .setPriority(Notification.PRIORITY_DEFAULT)
+            .build()
+        notificationManager.notify(id.hashCode(), notification)
+    }
 
     @JavascriptInterface
     fun fetch() {
@@ -816,7 +910,15 @@ private class NotificationsBridge(context: Context, private val webView: WebView
                 }
 
                 val result = normalized.toString()
-                preferences.edit().putString("items", result).putLong("fetched_at", System.currentTimeMillis()).apply()
+                val ids = (preferences.getStringSet("seen_ids", emptySet()) ?: emptySet()).toMutableSet()
+                val firstFetch = !preferences.contains("seen_ids")
+                for (i in 0 until normalized.length()) {
+                    val item = normalized.optJSONObject(i) ?: continue
+                    val id = item.optString("id")
+                    if (id.isNotBlank() && !firstFetch && ids.add(id)) showNativeNotification(item)
+                }
+                for (i in 0 until normalized.length()) normalized.optJSONObject(i)?.optString("id")?.takeIf { it.isNotBlank() }?.let { ids.add(it) }
+                preferences.edit().putStringSet("seen_ids", ids).putString("items", result).putLong("fetched_at", System.currentTimeMillis()).apply()
                 webView.post {
                     webView.evaluateJavascript(
                         "if(window.onRemoteNotificationsFetched){window.onRemoteNotificationsFetched(" + JSONObject.quote(result) + ");}",
@@ -832,6 +934,7 @@ private class NotificationsBridge(context: Context, private val webView: WebView
 
     companion object {
         private const val ENDPOINT = "https://www.lutan-tech.co.ke/apps/native/messages/notifications"
+        private const val CHANNEL_ID = "messages_notifications"
         private val executor = Executors.newSingleThreadExecutor()
     }
 }
