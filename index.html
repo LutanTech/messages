@@ -1155,6 +1155,10 @@
             m.text = String(m.text ?? '');
             m.time = String(m.time || (m.timestamp ? new Date(Number(m.timestamp)).toLocaleString() : ''));
             m.unread = Boolean(m.unread);
+            if (m.source === 'sms' || m.type === 'sms') {
+                const sender = String(m.sender || m.address || '').replace(/[^a-z0-9]/gi,'').toUpperCase();
+                if (sender === 'MPESA' || sender === 'SAFARICOMMPESA' || /\bM[ -]?PESA\b/i.test(m.text) && /\bconfirmed\b/i.test(m.text)) m.groupKey = 'mpesa';
+            }
             if (!m.groupKey) m.groupKey = 'sms_' + m.address.replace(/\D/g, '').slice(-15);
             return m;
         }
@@ -1229,8 +1233,8 @@
             return summary;
         }
 
-        let conversationLimit = 50;
-        let threadLimit = 50;
+        let conversationLimit = 10;
+        let threadLimit = 10;
 
         function renderGroupList() {
             const container = document.getElementById('group-list');
@@ -1260,9 +1264,11 @@
             if (!container.dataset.autoLoadBound) {
                 container.dataset.autoLoadBound = '1';
                 container.addEventListener('scroll', () => {
-                    if (container.scrollHeight - container.scrollTop - container.clientHeight < 160 && conversationLimit < Object.keys(getGroupedSummary()).length) {
-                        conversationLimit += 50;
+                    if (container.scrollHeight - container.scrollTop - container.clientHeight < 160 && conversationLimit < groupKeys.length && container.dataset.loadingMore !== '1') {
+                        container.dataset.loadingMore = '1';
+                        conversationLimit += 10;
                         renderGroupList();
+                        requestAnimationFrame(() => { container.dataset.loadingMore = '0'; });
                     }
                 }, {passive:true});
             }
@@ -1298,7 +1304,7 @@
             if (threadLimit >= allCount || container.dataset.loadingOlder === '1') return;
             container.dataset.loadingOlder = '1';
             const oldHeight=container.scrollHeight;
-            threadLimit+=50;
+            threadLimit+=10;
             requestAnimationFrame(() => {
                 renderThreadMessages(true);
                 container.scrollTop=container.scrollHeight-oldHeight;
@@ -1316,7 +1322,7 @@
             const avatar=document.getElementById('thread-avatar');
             avatar.style.background=groupInfo.color;
             avatar.innerHTML=groupInfo.svgIcon;
-            threadLimit=50;
+            threadLimit=10;
             renderThreadMessages();
             document.getElementById('phone-frame').classList.add('in-thread');
             renderGroupList();
@@ -1543,7 +1549,7 @@
             document.getElementById('search-input').value = '';
             document.getElementById('search-clear').style.display = 'none';
             hideResults();
-            conversationLimit=50;
+            conversationLimit=10;
             renderGroupList();
         }
 
