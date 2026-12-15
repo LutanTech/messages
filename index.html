@@ -901,6 +901,10 @@
 
 
             <!-- Filter Pills -->
+            <div id="app-update-progress" style="display:none;margin:0 12px 9px;padding:8px 10px;border:1px solid #25313a;border-radius:10px;background:#10161b">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:10px;color:#aab7c4"><span id="app-update-label">Updating app</span><span id="app-update-percent">0%</span></div>
+                <div style="height:3px;background:#28323b;border-radius:5px;overflow:hidden;margin-top:7px"><div id="app-update-fill" style="height:100%;width:0;background:#10b981;transition:width .2s"></div></div>
+            </div>
             <div class="filter-pills">
                 <button class="pill active" onclick="setFilter('all', this)">All</button>
                 <button class="pill" onclick="setFilter('mpesa', this)">M-PESA</button>
@@ -1100,6 +1104,24 @@
             document.getElementById('notifications-toggle')?.setAttribute('aria-expanded',String(open));
             if(open)renderNotifications();
         }
+        function closeTopOverlay() {
+            const notifications=document.getElementById('notifications-overlay');
+            if(notifications?.classList.contains('open')){toggleNotifications(false);return true;}
+            const info=document.getElementById('app-info-overlay');
+            if(info?.classList.contains('open')){toggleAppInfo(false);return true;}
+            const modal=document.querySelector('[id$="-modal"].open');
+            if(modal){modal.classList.remove('open');return true;}
+            return false;
+        }
+        window.setAppUpdateProgress=function(label,percent,active){
+            const bar=document.getElementById('app-update-progress');
+            if(!bar)return;
+            bar.style.display=active?'block':'none';
+            document.getElementById('app-update-label').textContent=label||'Updating app';
+            document.getElementById('app-update-percent').textContent=Math.max(0,Math.min(100,percent||0))+'%';
+            document.getElementById('app-update-fill').style.width=Math.max(0,Math.min(100,percent||0))+'%';
+        };
+
         function setNotificationFilter(filter) {
             notificationFilter=filter;
             document.getElementById('notification-tab-all').classList.toggle('active',filter==='all');
@@ -1146,11 +1168,13 @@
             }
             if(item.read)return;
             item.read=true;
+            if(window.AndroidNotifications)AndroidNotifications.markRead(id);
             renderNotifications();
             window.dispatchEvent(new CustomEvent('remote-notifications-updated',{detail:window.remoteNotifications}));
         }
         function markNotificationsRead() {
             (window.remoteNotifications||[]).forEach(item=>item.read=true);
+            if(window.AndroidNotifications)AndroidNotifications.markAllRead();
             renderNotifications();
             window.dispatchEvent(new CustomEvent('remote-notifications-updated',{detail:window.remoteNotifications}));
         }
