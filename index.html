@@ -911,8 +911,8 @@
                 window.deviceContacts = JSON.parse(AndroidContacts.loadContacts() || '[]');
                 renderGroupList();
                 if (currentOpenGroupKey) {
-                    const messages = messageStore.filter(m => m.groupKey === currentOpenGroupKey);
-                    document.getElementById('thread-title').textContent = getGroupInfo(currentOpenGroupKey, messages).name;
+                    const item = conversationItems.find(x => x.groupKey === currentOpenGroupKey);
+                    document.getElementById('thread-title').textContent = getGroupInfo(currentOpenGroupKey, [item?.latestMessage || {}]).name;
                 }
             } catch(e) { console.error('Contact loading failed', e); }
         }
@@ -1390,8 +1390,8 @@
 
             messageStore.unshift(newMsg);
             saveMessages();
+            loadConversationPage(true);
             closeModal('compose-modal');
-            renderGroupList();
             
             if (currentOpenGroupKey === 'mpesa') {
                 openThread('mpesa');
@@ -1419,7 +1419,7 @@
             });
 
             saveMessages();
-            renderGroupList();
+            loadConversationPage(true);
             if (currentOpenGroupKey === 'mpesa') {
                 openThread('mpesa');
             }
@@ -1427,7 +1427,7 @@
         }
 
         function openAnalyticsModal() {
-            const mpesaMsgs = messageStore.filter(m => m.groupKey === 'mpesa');
+            const mpesaMsgs = JSON.parse(AndroidMessages.loadGroupMessages('mpesa') || '[]');
             let totalSent = 0;
             let totalReceived = 0;
             let totalFees = 0;
@@ -1546,9 +1546,8 @@
         }
 
         function markAllRead() {
-            messageStore.forEach(m => m.unread = false);
-            saveMessages();
-            renderGroupList();
+            AndroidMessages.markAllRead();
+            loadConversationPage(true);
             if (currentOpenGroupKey) openThread(currentOpenGroupKey);
             showToast('All Read', 'Marked all messages as read');
         }
