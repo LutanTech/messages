@@ -83,21 +83,28 @@ private class InterfaceUpdateManager(context: Context) {
         } catch (_: Exception) { "file:///android_asset/index.html" }
     }
 
-    fun checkForUpdates(onComplete: ((Boolean) -> Unit)? = null, expectedVersion: String? = null) {
+    fun checkForUpdates(onProgress: ((String, Int) -> Unit)? = null, onComplete: ((String) -> Unit)? = null, expectedVersion: String? = null) {
         if (!checking.compareAndSet(false, true)) {
-            onComplete?.invoke(false)
+            onComplete?.invoke("busy")
             return
         }
         executor.execute {
-            var activated = false
+            var status = "failed"
             try {
+                onProgress?.invoke("Checking for updates", 0)
                 val manifest = JSONObject(String(fetchBytes(MANIFEST_URL, 1024 * 1024), Charsets.UTF_8))
                 val version = manifest.optString("version")
                 val entry = manifest.optString("entry", "index.html")
                 if (!version.matches(Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,79}"))) throw IllegalArgumentException("Invalid update version")
-                if (expectedVersion != null && expectedVersion != version) throw IllegalArgumentException("The requested version is not available")
                 val current = activeFile.baseFile.takeIf { it.isFile }?.readText()?.trim().orEmpty()
-                if (version == current) return@execute
+                if (version == current) {
+                    status = "latest"
+                    return@execute
+                }
+                if (expectedVersion != null && expectedVersion != version) {
+                    status = "unavailable"
+                    return@execute
+                }
                 val files = manifest.optJSONArray("files") ?: throw IllegalArgumentException("Update manifest is invalid")
                 if (files.length() !in 1..100 || entry != "index.html" || !safeRelativePath(entry)) throw IllegalArgumentException("Update manifest is invalid")
                 root.mkdirs()
@@ -113,6 +120,7 @@ private class InterfaceUpdateManager(context: Context) {
                     val relative = item.optString("path")
                     val expected = item.optString("sha256").lowercase(Locale.ROOT)
                     if (!safeRelativePath(relative) || !expected.matches(Regex("[a-f0-9]{64}"))) throw IllegalArgumentException("Invalid update file metadata")
+                    onProgress?.invoke("Downloading " + relative, ((i.toDouble() / files.length()) * 90).toInt())
                     val bytes = fetchBytes(BASE_URL + "/versions/" + version + "/" + relative, MAX_FILE_BYTES)
                     totalBytes += bytes.size
                     if (totalBytes > MAX_TOTAL_BYTES) throw IllegalArgumentException("Update bundle is too large")
@@ -123,6 +131,7 @@ private class InterfaceUpdateManager(context: Context) {
                     output.parentFile?.mkdirs()
                     output.writeBytes(bytes)
                     if (relative == entry) hasEntry = true
+                    onProgress?.invoke("Verifying " + relative, (((i + 1).toDouble() / files.length()) * 95).toInt())
                 }
                 if (!hasEntry || !File(staging, entry).isFile) throw IllegalArgumentException("Update entry point is missing")
                 if (destination.exists() && !destination.deleteRecursively()) throw IllegalStateException("Could not replace staged version")
@@ -136,11 +145,13 @@ private class InterfaceUpdateManager(context: Context) {
                     throw error
                 }
                 pruneVersions(version)
-                activated = true
+                status = "updated"
+                onProgress?.invoke("Update ready", 100)
             } catch (_: Exception) {
+                status = "failed"
             } finally {
                 checking.set(false)
-                onComplete?.invoke(activated)
+                onComplete?.invoke(status)
             }
         }
     }
@@ -424,11 +435,29 @@ class MainActivity : Activity() {
                 AlertDialog.Builder(this)
                     .setTitle("App update available")
                     .setMessage(if (version.isNullOrBlank()) "Check for and download the latest app interface?" else "Download app interface version " + version + "?")
-                    .setPositiveButton("Download") { _, _ ->
-                        interfaceUpdates.checkForUpdates({ updated ->
+                    .setPositiveButton("Check") { _, _ ->
+                        interfaceUpdates.checkForUpdates({ label, percent ->
                             runOnUiThread {
-                                if (updated) webView?.post { webView?.loadUrl(interfaceUpdates.entryUrl()) }
-                                else Toast.makeText(this, "No matching update is available.", Toast.LENGTH_LONG).show()
+                                webView?.evaluateJavascript("if(window.setAppUpdateProgress)window.setAppUpdateProgress(" + JSONObject.quote(label) + "," + percent + ",true);", null)
+                            }
+                        }, { status ->
+                            runOnUiThread {
+                                when (status) {
+                                    "updated" -> webView?.post { webView?.loadUrl(interfaceUpdates.entryUrl()) }
+                                    "latest" -> {
+                                        webView?.evaluateJavascript("if(window.setAppUpdateProgress)window.setAppUpdateProgress('',0,false);", null)
+                                        AlertDialog.Builder(this).setMessage("You're using the latest version.").setPositiveButton("OK", null).show()
+                                    }
+                                    "unavailable" -> {
+                                        webView?.evaluateJavascript("if(window.setAppUpdateProgress)window.setAppUpdateProgress('',0,false);", null)
+                                        Toast.makeText(this, "That version is not available in the update manifest.", Toast.LENGTH_LONG).show()
+                                    }
+                                    "busy" -> Toast.makeText(this, "An update check is already running.", Toast.LENGTH_SHORT).show()
+                                    else -> {
+                                        webView?.evaluateJavascript("if(window.setAppUpdateProgress)window.setAppUpdateProgress('',0,false);", null)
+                                        Toast.makeText(this, "Update failed. Your current version is unchanged.", Toast.LENGTH_LONG).show()
+                                    }
+                                }
                             }
                         }, version?.takeIf { it.isNotBlank() })
                     }
@@ -787,7 +816,7 @@ class MainActivity : Activity() {
             return
         }
         view.evaluateJavascript(
-            "if(typeof closeThread==='function'&&document.getElementById('phone-frame')?.classList.contains('in-thread')){closeThread();true;}else{false;}"
+            "if(typeof closeTopOverlay==='function'&&closeTopOverlay()){true;}else if(typeof closeThread==='function'&&document.getElementById('phone-frame')?.classList.contains('in-thread')){closeThread();true;}else{false;}"
         ) { result ->
             if (result == "true") return@evaluateJavascript
             if (view.canGoBack()) view.goBack() else super.onBackPressed()
@@ -837,6 +866,27 @@ private class NotificationsBridge(private val context: MainActivity, private val
 
     @JavascriptInterface
     fun getCached(): String = preferences.getString("items", "[]") ?: "[]"
+
+    @JavascriptInterface
+    fun markRead(id: String) {
+        updateReadState(setOf(id), true)
+    }
+
+    @JavascriptInterface
+    fun markAllRead() {
+        val items = try { JSONArray(preferences.getString("items", "[]") ?: "[]") } catch (_: Exception) { JSONArray() }
+        val ids = (0 until items.length()).mapNotNull { items.optJSONObject(it)?.optString("id")?.takeIf { value -> value.isNotBlank() } }.toSet()
+        updateReadState(ids, true)
+    }
+
+    private fun updateReadState(ids: Set<String>, read: Boolean) {
+        val items = try { JSONArray(preferences.getString("items", "[]") ?: "[]") } catch (_: Exception) { JSONArray() }
+        for (i in 0 until items.length()) {
+            val item = items.optJSONObject(i) ?: continue
+            if (item.optString("id") in ids) item.put("read", read)
+        }
+        preferences.edit().putString("items", items.toString()).apply()
+    }
 
     @JavascriptInterface
     fun open(type: String, version: String?) {
@@ -895,13 +945,17 @@ private class NotificationsBridge(private val context: MainActivity, private val
                     else -> null
                 } ?: return@execute
 
+                val cached = try { JSONArray(preferences.getString("items", "[]") ?: "[]") } catch (_: Exception) { JSONArray() }
+                val cachedRead = HashMap<String, Boolean>()
+                for (i in 0 until cached.length()) cached.optJSONObject(i)?.let { cachedRead[it.optString("id")] = it.optBoolean("read", false) }
                 val normalized = JSONArray()
                 for (i in 0 until source.length()) {
                     val item = source.optJSONObject(i) ?: continue
                     val addedAt = item.optString("added_at", item.optString("added-at", item.optString("addedAt", "")))
                     val type = item.optString("type", "general")
                     val urgency = item.optString("urgency", item.optString("priority", "normal"))
-                    val read = if (item.has("read")) item.optBoolean("read", false) else false
+                    val id = item.optString("id")
+                    val read = cachedRead[id] == true || item.optBoolean("read", false)
                     item.put("type", type)
                     item.put("added_at", addedAt)
                     item.put("added-at", addedAt)
