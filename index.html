@@ -1256,7 +1256,16 @@
                     <div class="avatar-box" style="background:${group.color}">${group.svgIcon}${group.unreadCount?`<div class="unread-indicator">${group.unreadCount}</div>`:''}</div>
                     <div class="card-info"><div class="card-header"><span class="card-name">${escapeHtml(group.name)}</span><span class="card-time">${escapeHtml(latest.time)}</span></div><div class="card-preview">${preview}</div></div>
                 </div>`;
-            }).join('') + (groupKeys.length > conversationLimit ? '<button class="btn-primary" onclick="conversationLimit+=50;renderGroupList()">Load 50 more conversations</button>' : '');
+            }).join('');
+            if (!container.dataset.autoLoadBound) {
+                container.dataset.autoLoadBound = '1';
+                container.addEventListener('scroll', () => {
+                    if (container.scrollHeight - container.scrollTop - container.clientHeight < 160 && conversationLimit < Object.keys(getGroupedSummary()).length) {
+                        conversationLimit += 50;
+                        renderGroupList();
+                    }
+                }, {passive:true});
+            }
         }
 
                 function renderThreadMessages(older = false) {
@@ -1272,17 +1281,29 @@
                     <button class="delete-btn" onclick="deleteSingleMessage('${escapeHtml(m.id)}')">Delete</button></div>
                     <div class="bubble-text">${safeText}</div><div class="bubble-time">${escapeHtml(m.time)}</div></div>`;
             }).join('');
-            container.innerHTML=(start>0?`<button class="btn-primary" onclick="loadOlderMessages()">Load 50 older messages</button>`:'')+html;
+            container.innerHTML=html;
             if (!older) container.scrollTop=container.scrollHeight;
             document.getElementById('thread-subtitle').textContent=`${all.length} message${all.length!==1?'s':''}`;
+            if (!container.dataset.autoLoadBound) {
+                container.dataset.autoLoadBound = '1';
+                container.addEventListener('scroll', () => {
+                    if (container.scrollTop <= 60 && currentOpenGroupKey && !container.dataset.loadingOlder) loadOlderMessages();
+                }, {passive:true});
+            }
         }
 
         function loadOlderMessages() {
             const container=document.getElementById('thread-messages');
+            const allCount=messageStore.reduce((n,m)=>n+(m.groupKey===currentOpenGroupKey?1:0),0);
+            if (threadLimit >= allCount || container.dataset.loadingOlder === '1') return;
+            container.dataset.loadingOlder = '1';
             const oldHeight=container.scrollHeight;
             threadLimit+=50;
-            renderThreadMessages(true);
-            container.scrollTop=container.scrollHeight-oldHeight;
+            requestAnimationFrame(() => {
+                renderThreadMessages(true);
+                container.scrollTop=container.scrollHeight-oldHeight;
+                container.dataset.loadingOlder = '0';
+            });
         }
 
         function openThread(groupKey) {
