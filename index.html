@@ -663,6 +663,9 @@
                     <span id="unread-count" class="badge-count">0</span>
                 </div>
                 <div class="header-actions">
+                    <button onclick="importMpesaMessages()" class="icon-btn" title="Import M PESA messages" aria-label="Import M PESA messages">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12m-5-5 5 5 5-5"/><path d="M5 17v3h14v-3"/></svg>
+                    </button>
                     <button onclick="openContacts()" class="icon-btn" title="Manage contacts" aria-label="Manage contacts">
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="10" cy="7" r="4"/><path d="M20 8v6m-3-3h6"/></svg>
                     </button>
@@ -1184,6 +1187,14 @@
                 merged.push(m);
             }
             return merged;
+        }
+
+        function importMpesaMessages() {
+            if (window.AndroidImport && typeof AndroidImport.importMpesaInbox === "function") {
+                AndroidImport.importMpesaInbox();
+            } else {
+                alert("M PESA import is available in the Android app.");
+            }
         }
 
         function saveMessages() {
