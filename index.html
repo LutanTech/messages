@@ -474,6 +474,69 @@
             background: #059669;
         }
 
+        .app-info-overlay {
+            position:absolute;
+            inset:0;
+            z-index:1000;
+            display:flex;
+            align-items:center;
+            justify-content:center;
+            padding:24px;
+            background:rgba(0,0,0,.76);
+            backdrop-filter:blur(8px);
+            opacity:0;
+            visibility:hidden;
+            pointer-events:none;
+            transition:opacity .2s ease,visibility .2s ease;
+        }
+        .app-info-overlay.open {
+            opacity:1;
+            visibility:visible;
+            pointer-events:auto;
+        }
+        .app-info-card {
+            width:100%;
+            max-width:320px;
+            padding:26px 22px 22px;
+            text-align:center;
+            background:linear-gradient(155deg,#191d24,#101216 72%);
+            border:1px solid #2a303a;
+            border-radius:24px;
+            box-shadow:0 24px 70px rgba(0,0,0,.6);
+            transform:translateY(12px) scale(.98);
+            transition:transform .2s ease;
+        }
+        .app-info-overlay.open .app-info-card { transform:translateY(0) scale(1); }
+        .app-info-mark {
+            width:58px;
+            height:58px;
+            margin:0 auto 14px;
+            display:grid;
+            place-items:center;
+            border-radius:18px;
+            color:#10b981;
+            background:rgba(16,185,129,.12);
+            border:1px solid rgba(16,185,129,.25);
+        }
+        .app-info-card h2 { font-size:21px; font-weight:800; margin-bottom:5px; }
+        .app-info-version { color:#10b981; font-size:12px; font-weight:700; margin-bottom:20px; }
+        .app-info-divider { height:1px; background:#292e37; margin:0 0 17px; }
+        .app-info-copyright { color:#cbd5e1; font-size:12px; line-height:1.7; }
+        .app-info-company { color:#fff; font-size:14px; font-weight:800; margin:5px 0; }
+        .app-info-link { display:inline-block; color:#34d399; font-size:12px; text-decoration:none; margin-top:4px; }
+        .app-info-close {
+            width:100%;
+            margin-top:21px;
+            padding:11px;
+            border:0;
+            border-radius:12px;
+            background:#1d242b;
+            color:#e2e8f0;
+            font-size:12px;
+            font-weight:700;
+            cursor:pointer;
+        }
+
         /* Modals & Overlays */
         .modal-overlay {
             position: absolute;
@@ -718,6 +781,9 @@
                     <button onclick="openContacts()" class="icon-btn" title="Manage contacts" aria-label="Manage contacts">
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="10" cy="7" r="4"/><path d="M20 8v6m-3-3h6"/></svg>
                     </button>
+                    <button id="app-info-toggle" onclick="toggleAppInfo()" class="icon-btn" title="App information" aria-label="App information" aria-expanded="false">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>
+                    </button>
                     <!-- <button onclick="triggerPwaInstall()" class="icon-btn" title="Install App">
                         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                             <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
@@ -907,6 +973,23 @@
                     Close Analytics
                 </button>
             </div>
+        </div>
+
+        <div id="app-info-overlay" class="app-info-overlay" onclick="closeAppInfo(event)" aria-hidden="true">
+            <section class="app-info-card" role="dialog" aria-modal="true" aria-labelledby="app-info-title" onclick="event.stopPropagation()">
+                <div class="app-info-mark">
+                    <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 5.5v15M8 7h8M8 11h8"/></svg>
+                </div>
+                <h2 id="app-info-title">Messages</h2>
+                <div class="app-info-version">Version 1.0.0</div>
+                <div class="app-info-divider"></div>
+                <div class="app-info-copyright">Developed with care by</div>
+                <div class="app-info-company">Lutan Tech</div>
+                <a class="app-info-link" href="https://www.lutan-tech.co.ke" target="_blank" rel="noopener noreferrer">www.lutan-tech.co.ke</a>
+                <div class="app-info-divider" style="margin-top:18px;"></div>
+                <div class="app-info-copyright">© 2026 Lutan Tech. All rights reserved.</div>
+                <button class="app-info-close" onclick="toggleAppInfo(false)">Close</button>
+            </section>
         </div>
 
         <!-- Toast Notification -->
@@ -1402,6 +1485,19 @@
             document.getElementById('analytics-fees').textContent = 'Ksh ' + totalFees.toLocaleString('en-US', { minimumFractionDigits: 2 });
             
             document.getElementById('analytics-modal').classList.add('open');
+        }
+
+        function toggleAppInfo(force) {
+            const overlay = document.getElementById('app-info-overlay');
+            const button = document.getElementById('app-info-toggle');
+            const open = typeof force === 'boolean' ? force : !overlay.classList.contains('open');
+            overlay.classList.toggle('open', open);
+            overlay.setAttribute('aria-hidden', String(!open));
+            button?.setAttribute('aria-expanded', String(open));
+        }
+
+        function closeAppInfo(event) {
+            if (!event || event.target.id === 'app-info-overlay') toggleAppInfo(false);
         }
 
         function closeModal(id) {
