@@ -749,6 +749,7 @@ class MessageStorage(context: Context, private val file: File) {
         }
     }
     @JavascriptInterface fun getConversationCount(): Int = synchronized(storageLock) { helper.readableDatabase.rawQuery("SELECT COUNT(DISTINCT group_key) FROM messages", null).use { if (it.moveToFirst()) it.getInt(0) else 0 } }
+    @JavascriptInterface fun getTotalUnread(): Int = synchronized(storageLock) { helper.readableDatabase.rawQuery("SELECT COALESCE(SUM(unread),0) FROM messages", null).use { if (it.moveToFirst()) it.getInt(0) else 0 } }
     @JavascriptInterface fun loadThread(groupKey: String, offset: Int, limit: Int): String {
         synchronized(storageLock) {
             val out = JSONArray(); val c = helper.readableDatabase.rawQuery("SELECT body FROM messages WHERE group_key=? ORDER BY timestamp DESC LIMIT ? OFFSET ?", arrayOf(groupKey, limit.coerceIn(1, 50).toString(), offset.coerceAtLeast(0).toString()))
