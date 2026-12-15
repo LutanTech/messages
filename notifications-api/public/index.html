@@ -45,7 +45,7 @@
 </main>
 <script>
 const $=id=>document.getElementById(id);
-const API="https://lutan-tech.co.ke/admin/api/notifications";
+const API="/apps/native/messages/admin/api/notifications";
 async function api(url,options={}){const response=await fetch(url,{...options,headers:{"Content-Type":"application/json",...(options.headers||{})}});const result=await response.json().catch(()=>({}));if(!response.ok)throw new Error(result.error||"Request failed ("+response.status+")");return result}
 function status(id,message,error=false){$(id).textContent=message;$(id).style.color=error?"#f08a9b":"#ad9bb8"}
 function escapeHtml(value){return String(value??"").replace(/[&<>"']/g,char=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]))}
