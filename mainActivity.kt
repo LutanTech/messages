@@ -95,6 +95,7 @@ class MainActivity : Activity() {
             addJavascriptInterface(NumberStorage(numbersFile), "AndroidNumbers")
             addJavascriptInterface(messageStorage, "AndroidMessages")
             addJavascriptInterface(ImportBridge(this@MainActivity), "AndroidImport")
+            addJavascriptInterface(ContactsBridge(this@MainActivity), "AndroidContacts")
 
             setBackgroundColor(Color.rgb(5, 6, 8))
 
@@ -618,6 +619,7 @@ class MainActivity : Activity() {
             removeJavascriptInterface("AndroidNumbers")
             removeJavascriptInterface("AndroidMessages")
             removeJavascriptInterface("AndroidImport")
+            removeJavascriptInterface("AndroidContacts")
             removeAllViews()
             destroy()
         }
