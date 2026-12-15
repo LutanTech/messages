@@ -102,9 +102,12 @@ function publicNotification(item){
 }
 const server=http.createServer(async(req,res)=>{
     const url=new URL(req.url,"http://localhost");
-    const pathname=decodeURIComponent(url.pathname);
+    let pathname=decodeURIComponent(url.pathname);
+    const mount="/apps/native/messages";
+    if(pathname===mount)pathname="/";
+    else if(pathname.startsWith(mount+"/"))pathname=pathname.slice(mount.length);
 
-    if(req.method==="GET"&&pathname==="/apps/native/messages/notifications"){
+    if(req.method==="GET"&&pathname==="/notifications"){
         const notifications=readStore().filter(item=>item.active!==false).sort((a,b)=>Date.parse(b.added_at)-Date.parse(a.added_at)).map(publicNotification);
         return send(res,200,{success:true,version:1,notifications});
     }
