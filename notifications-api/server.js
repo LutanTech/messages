@@ -183,7 +183,7 @@ const server=http.createServer(async(req,res)=>{
             const stat=fs.statSync(file);
             if(!stat.isFile())throw new Error("Not a file.");
             const manifest=relative==="manifest.json";
-            const immutable=/^versions\\/[A-Za-z0-9._]+\\//.test(relative);
+            const immutable=/^versions\/[A-Za-z0-9._]+\//.test(relative);
             res.writeHead(200,{"Content-Type":types[path.extname(file).toLowerCase()]||"application/octet-stream","Content-Length":stat.size,"Cache-Control":manifest?"no-store":immutable?"public, max-age=31536000, immutable":"public, max-age=300","X-Content-Type-Options":"nosniff"});
             if(req.method==="HEAD")return res.end();
             const stream=fs.createReadStream(file);
