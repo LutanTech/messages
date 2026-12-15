@@ -16,6 +16,7 @@ const ADMIN_USER=process.env.ADMIN_USER||"admin";
 const ADMIN_PASSWORD=process.env.ADMIN_PASSWORD||"";
 const DATA_FILE=path.resolve(process.env.DATA_FILE||path.join(__dirname,"data","notifications.json"));
 const ADMIN_FILE=path.join(__dirname,"public","index.html");
+const APK_FILE=path.join(__dirname,"public","downloads","v1.0.0","messages.apk");
 const MAX_BODY=1024*1024;
 const DEBUG_FILE=path.join(__dirname,"debug.txt");
 function debug(event,details={}){
@@ -115,6 +116,50 @@ const server=http.createServer(async(req,res)=>{
 
     debug("request",{method:req.method,url:req.url,original_path:url.pathname,normalized_path:pathname,host:req.headers.host||"",forwarded_host:req.headers["x-forwarded-host"]||"",forwarded_uri:req.headers["x-original-uri"]||req.headers["x-forwarded-uri"]||"",forwarded_prefix:req.headers["x-forwarded-prefix"]||"",user_agent:req.headers["user-agent"]||""});
     res.on("finish",()=>debug("response",{method:req.method,url:req.url,status:res.statusCode,duration_ms:Date.now()-started}));
+
+    if(req.method==="GET"&&pathname==="/"){
+        const page=`<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#160d20">
+<title>Messages | Lutan Tech</title>
+<style>
+:root{color-scheme:dark;--bg:#100b16;--panel:#1c1425;--line:#382844;--text:#f6effa;--muted:#ad9bb8;--accent:#c34bdf}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;background:radial-gradient(ellipse at 50% 0,#32183d 0,transparent 55%),var(--bg);color:var(--text);font:16px Inter,system-ui,sans-serif}.card{width:min(440px,100%);padding:34px;border:1px solid var(--line);border-radius:22px;background:var(--panel);text-align:center;box-shadow:0 24px 80px #0006}.logo{width:68px;height:68px;margin:0 auto 20px;display:grid;place-items:center;border-radius:19px;background:#35203f;color:var(--accent);font-size:30px;font-weight:800}.brand{font-size:12px;font-weight:800;letter-spacing:2px;text-transform:uppercase;color:var(--accent)}h1{margin:9px 0;font-size:30px}.desc{color:var(--muted);line-height:1.6}.download{display:block;margin:26px 0 14px;padding:14px;border-radius:11px;background:var(--accent);color:white;text-decoration:none;font-weight:800}.version{color:var(--muted);font-size:12px}.footer{margin-top:28px;color:var(--muted);font-size:12px}.footer a{color:#d8b6e4;text-decoration:none}
+</style>
+</head>
+<body>
+<main class="card">
+<div class="logo">M</div>
+<div class="brand">Lutan Tech</div>
+<h1>Messages</h1>
+<p class="desc">Your messages, organised in one place. Download the Android app to get started.</p>
+<a class="download" href="/apps/native/messages/downloads/v1.0.0/messages.apk" download="messages.apk">Download for Android</a>
+<div class="version">Version 1.0.0 · APK</div>
+<div class="footer">Developed by <a href="https://www.lutan-tech.co.ke">Lutan Tech</a></div>
+</main>
+</body>
+</html>`;
+        res.writeHead(200,{"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"});
+        return res.end(page);
+    }
+
+    if((req.method==="GET"||req.method==="HEAD")&&pathname==="/downloads/v1.0.0/messages.apk"){
+        try{
+            const stat=fs.statSync(APK_FILE);
+            if(!stat.isFile())throw new Error("APK is not a file.");
+            res.writeHead(200,{"Content-Type":"application/vnd.android.package-archive","Content-Length":stat.size,"Content-Disposition":'attachment; filename="messages.apk"',"Cache-Control":"public, max-age=3600","X-Content-Type-Options":"nosniff"});
+            if(req.method==="HEAD")return res.end();
+            const stream=fs.createReadStream(APK_FILE);
+            stream.on("error",error=>{debug("apk_stream_error",{message:error.message});if(!res.headersSent)send(res,500,{success:false,error:"Could not read APK."});else res.destroy(error);});
+            return stream.pipe(res);
+        }catch(error){
+            debug("apk_unavailable",{path:APK_FILE,message:error.message});
+            return send(res,404,{success:false,error:"APK not found. Expected public/downloads/v1.0.0/messages.apk."});
+        }
+    }
 
     if(req.method==="GET"&&pathname==="/notifications"){
         const notifications=readStore().filter(item=>item.active!==false).sort((a,b)=>Date.parse(b.added_at)-Date.parse(a.added_at)).map(publicNotification);
