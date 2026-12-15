@@ -1118,99 +1118,7 @@
             return res;
         }
 
-        let messageStore = [
-            {
-                id: 'm1',
-                groupKey: 'mpesa',
-                text: 'UFH82910X Confirmed. Ksh240.00 sent to JAMES OWINO 0749108980 on 14/12/26 at 11:20 AM. New M-PESA balance is Ksh2,850.00. Transaction cost Ksh23.00.Track your sales on M-PESA business App. Download <span style="color:#0093ff; cursor:pointer;text-decoration:underline">https://bit.ly/4mcTyU2</span>',
-                time: '11:20 AM',
-                unread: true,
-                code: 'QFH82910X',
-                amount: 2400,
-                type: 'sent'
-            },
-            {
-                id: 'm2',
-                groupKey: 'mpesa',
-                text: 'UFG31849A Confirmed. Ksh15.00 sent to AIRTEL MONEY for account 254106903141 on 14/12/26 at 11:09 AM. New M-PESA balance is Ksh.3,157.00. Transaction cost Ksh0.00.',
-                time: '11:09 AM',
-                unread: false,
-                code: 'UFG31849A',
-                amount: 15,
-                type: 'sent'
-            },
-            {
-                id: 'm11',
-                groupKey: 'mpesa',
-                text: 'UFYURTWE9O Confirmed. You received Ksh 50.00 from MARY ATIENO on 23/09/26 at 4:15 PM. New balance Ksh 15,250.00.Track your sales on M-PESA business App. Download <span style="color:#0093ff; cursor:pointer;text-decoration:underline">https://bit.ly/4mcTyU2</span>',
-                time: 'Yesterday',
-                unread: false,
-                code: 'QFG31849A',
-                amount: 50,
-                type: 'received'
-            },
-            {
-                id: 'm3',
-                groupKey: 'voicemail',
-                text: 'You have 2 new voicemails from +254700780921. Call 111 to listen.',
-                time: '09:45 AM',
-                unread: true
-            },
-            {
-                id: 'm4',
-                groupKey: 'banking',
-                text: 'Alert: Your Equity A/C 146723****221 has been credited with Ksh 1,500.00 on 14/12/26 10:15 AM. Ref: PAYROLL-NOV.',
-                time: '10:15 AM',
-                unread: true,
-                code: 'EQ-88192'
-            },
-            {
-                id: 'm5',
-                groupKey: 'security',
-                text: '749201 is your WhatsApp verification code. Do not share this code with anyone.',
-                time: '08:30 AM',
-                unread: false,
-                code: '749201'
-            }
-            ,
-            {
-                id: 'm6',
-                groupKey: 'Airtel',
-                text: 'Just for You! Get 120 Mins for Airtel calls + 100 AllNet mins @80 Bob, valid 7 days. Dial *544# sasa uongee bila limits wiki nzima!',
-                time: '08:23 AM',
-                unread: false,
-
-            },
-            {
-                id: 'm7',
-                groupKey: 'kn',
-                text: 'Thanks for purchasing KUMI plan. Your subscription ID: TY98UY0945. Avoid MPESA Failure. Buy now & choose activate later. If you choose activate later, open subscriptions in our portal and Tap Activate when ready.',
-                time: '08:09 AM',
-                unread: true,
-            },
-            {
-                id: 'm8',
-                groupKey: 'kn',
-                text: 'Thanks for purchasing KUMI plan. Your subscription ID: 76847YTUE0. Avoid MPESA Failure. Buy now & choose activate later. If you choose activate later, open subscriptions in our portal and Tap Activate when ready.',
-                time: 'yesterday',
-                unread: true,
-            },
-            {
-                id: 'm9',
-                groupKey: 'hf',
-                text: 'Did you know? Making partial payments regularly helps maintain a healthy Hustler Fund rating. Dial *254# to pay Ksh 300. Thankyou.',
-                time: '08:01 AM',
-                unread: true,
-            },
-            {
-                id: 'm10',
-                groupKey: 'power',
-                text: 'Dear Customer, dont wait till power runs out. With MyPowerApp, buy tokens anytime, anywhere , in seconds. Avoid delays. Download now from Google Play or App Store and stay connected.',
-                time: '06:19 AM',
-                unread: true,
-            }
-
-        ];
+        let messageStore = [];
 
         function normalizeMessage(message) {
             const m = {...message};
@@ -1265,11 +1173,6 @@
             }
         }
 
-        const seedInitialized = localStorage.getItem('seed_messages_initialized_v1') === '1';
-        if (!seedInitialized && window.AndroidMessages) {
-            saveMessages();
-            localStorage.setItem('seed_messages_initialized_v1', '1');
-        }
         messageStore = [];
         let conversationItems = [];
         let conversationOffset = 0;
