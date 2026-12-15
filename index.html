@@ -1217,17 +1217,18 @@
             }
         }
 
-        if (window.AndroidMessages && typeof AndroidMessages.loadMessages === 'function') {
-            try {
-                const savedMessages = JSON.parse(AndroidMessages.loadMessages() || '[]');
-                if (Array.isArray(savedMessages)) {
-                    const initialized = localStorage.getItem('seed_messages_initialized_v1') === '1';
-                    messageStore = initialized ? savedMessages.map(normalizeMessage) : mergeMessages(messageStore, savedMessages);
-                    localStorage.setItem('seed_messages_initialized_v1', '1');
-                    if (!initialized) saveMessages();
-                }
-            } catch (e) { console.error('Message load failed', e); }
+        const seedInitialized = localStorage.getItem('seed_messages_initialized_v1') === '1';
+        if (!seedInitialized && window.AndroidMessages) {
+            saveMessages();
+            localStorage.setItem('seed_messages_initialized_v1', '1');
         }
+        messageStore = [];
+        let conversationItems = [];
+        let conversationOffset = 0;
+        let totalConversationCount = 0;
+        let threadMessages = [];
+        let threadOffset = 0;
+        let threadTotal = 0;
 
         function getGroupInfo(key, messages) {
             if (senderGroups[key]) return senderGroups[key];
@@ -1240,69 +1241,50 @@
             return {name,category:'other',color:'#475569',svgIcon:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>'};
         }
 
+        let conversationLimit = 10;
+        let threadLimit = 10;
         function getGroupedSummary() {
-            const grouped = new Map();
-            for (const m of messageStore) {
-                const key = m.groupKey || ('sms_' + String(m.address || m.sender || 'unknown').replace(/\D/g,'').slice(-15));
-                let group = grouped.get(key);
-                if (!group) {
-                    group = {messages:[],unreadCount:0,latestMessage:null};
-                    grouped.set(key,group);
-                }
-                group.messages.push(m);
-                if (m.unread) group.unreadCount++;
-                if (!group.latestMessage || Number(m.timestamp || 0) > Number(group.latestMessage.timestamp || 0)) group.latestMessage = m;
-            }
             const summary = {};
-            for (const [key,group] of grouped) {
-                const info = getGroupInfo(key,group.messages);
-                summary[key] = {...info,...group};
+            for (const item of conversationItems) {
+                const latest = item.latestMessage || {};
+                const info = getGroupInfo(item.groupKey, [latest]);
+                summary[item.groupKey] = {...info, messages:[latest], latestMessage:latest, unreadCount:item.unreadCount || 0, total:item.total || 0};
             }
             return summary;
         }
-
-        let conversationLimit = 10;
-        let threadLimit = 10;
-
+        function loadConversationPage(reset = false) {
+            if (!window.AndroidMessages) return;
+            if (reset) { conversationItems=[]; conversationOffset=0; }
+            const batch = JSON.parse(AndroidMessages.loadConversations(conversationOffset,10) || '[]');
+            conversationItems = reset ? batch : conversationItems.concat(batch);
+            conversationOffset += batch.length;
+            totalConversationCount = AndroidMessages.getConversationCount();
+            renderGroupList();
+        }
         function renderGroupList() {
-            const container = document.getElementById('group-list');
-            const searchVal = document.getElementById('search-input').value.toLowerCase().trim();
-            const summaries = getGroupedSummary();
-            const totalUnread = Object.values(summaries).reduce((n,g)=>n+g.unreadCount,0);
-            document.getElementById('unread-count').textContent = totalUnread;
-            let groupKeys = Object.keys(summaries).sort((a,b) => Number(summaries[b].latestMessage.timestamp || 0) - Number(summaries[a].latestMessage.timestamp || 0));
-            if (activeFilter !== 'all') groupKeys = groupKeys.filter(k => summaries[k].category === activeFilter);
-            if (searchVal) groupKeys = groupKeys.filter(k => {
-                const g=summaries[k];
-                return g.name.toLowerCase().includes(searchVal) || g.messages.some(m => String(m.text).toLowerCase().includes(searchVal) || String(m.address || '').includes(searchVal));
+            const container=document.getElementById('group-list');
+            const searchVal=document.getElementById('search-input').value.toLowerCase().trim();
+            const summaries=getGroupedSummary();
+            document.getElementById('unread-count').textContent=conversationItems.reduce((n,g)=>n+(g.unreadCount||0),0);
+            let items=conversationItems.filter(item=>{
+                const group=summaries[item.groupKey];
+                if (!group) return false;
+                if (activeFilter!=='all' && group.category!==activeFilter) return false;
+                if (!searchVal) return true;
+                return group.name.toLowerCase().includes(searchVal) || String(item.latestMessage?.text||'').toLowerCase().includes(searchVal);
             });
-            const visible = groupKeys.slice(0,conversationLimit);
-            if (!visible.length) {
-                container.innerHTML='<div style="text-align:center;padding:40px;color:#64748b;font-size:12px;">No conversations found</div>';
-                return;
-            }
-            container.innerHTML = visible.map(key => {
-                const group=summaries[key],latest=group.latestMessage;
-                const preview = latest.source === 'sms' || latest.type === 'sms' ? escapeHtml(latest.text) : escapeHtml(String(latest.text).replace(/<[^>]*>/g,' '));
-                return `<div class="group-card ${group.unreadCount?'has-unread':''}" onclick="openThread('${escapeHtml(key)}')">
-                    <div class="avatar-box" style="background:${group.color}">${group.svgIcon}${group.unreadCount?`<div class="unread-indicator">${group.unreadCount}</div>`:''}</div>
-                    <div class="card-info"><div class="card-header"><span class="card-name">${escapeHtml(group.name)}</span><span class="card-time">${escapeHtml(latest.time)}</span></div><div class="card-preview">${preview}</div></div>
-                </div>`;
+            if (!items.length && conversationOffset===0) { container.innerHTML='<div style="text-align:center;padding:40px;color:#64748b;font-size:12px;">No conversations found</div>'; return; }
+            container.innerHTML=items.map(item=>{
+                const group=summaries[item.groupKey],latest=item.latestMessage||{};
+                const preview=latest.source==='sms'||latest.type==='sms'?escapeHtml(latest.text):escapeHtml(String(latest.text||'').replace(/<[^>]*>/g,' '));
+                return `<div class="group-card ${group.unreadCount?'has-unread':''}" onclick="openThread('${escapeHtml(item.groupKey)}')"><div class="avatar-box" style="background:${group.color}">${group.svgIcon}${group.unreadCount?`<div class="unread-indicator">${group.unreadCount}</div>`:''}</div><div class="card-info"><div class="card-header"><span class="card-name">${escapeHtml(group.name)}</span><span class="card-time">${escapeHtml(latest.time||'')}</span></div><div class="card-preview">${preview}</div></div></div>`;
             }).join('');
             if (!container.dataset.autoLoadBound) {
-                container.dataset.autoLoadBound = '1';
-                container.addEventListener('scroll', () => {
-                    if (container.scrollHeight - container.scrollTop - container.clientHeight < 160 && conversationLimit < groupKeys.length && container.dataset.loadingMore !== '1') {
-                        container.dataset.loadingMore = '1';
-                        conversationLimit += 10;
-                        renderGroupList();
-                        requestAnimationFrame(() => { container.dataset.loadingMore = '0'; });
-                    }
-                }, {passive:true});
+                container.dataset.autoLoadBound='1';
+                container.addEventListener('scroll',()=>{ if(container.scrollHeight-container.scrollTop-container.clientHeight<160 && conversationOffset<totalConversationCount && container.dataset.loadingMore!=='1'){ container.dataset.loadingMore='1'; loadConversationPage(false); container.dataset.loadingMore='0'; } },{passive:true});
             }
         }
-
-                function linkifyMessage(value) {
+        function linkifyMessage(value) {
             const plain = String(value ?? '').replace(/<span\b[^>]*>/gi,'').replace(/<\/span>/gi,'');
             return escapeHtml(plain).replace(/https?:\/\/[^\s<>"']+|\bwww\.[^\s<>"']+/gi, match => {
                 let url = match, trailing = '';
@@ -1313,80 +1295,50 @@
         }
 
         function renderThreadMessages(older = false) {
-            if (!currentOpenGroupKey) return;
-            const all = messageStore.filter(m=>m.groupKey===currentOpenGroupKey).sort((a,b)=>Number(a.timestamp||0)-Number(b.timestamp||0));
             const container=document.getElementById('thread-messages');
-            const start=Math.max(0,all.length-threadLimit);
-            const visible=all.slice(start);
-            const html=visible.map(m=>{
-                const safeText = linkifyMessage(m.text);
-                return `<div class="chat-bubble ${m.unread?'unread-bubble':''}">
-                    <div class="bubble-header">${m.code?`<span class="ref-badge" onclick="copyCode('${escapeHtml(m.code)}')">Ref: ${escapeHtml(m.code)}</span>`:'<span></span>'}
-                    <button class="delete-btn" onclick="deleteSingleMessage('${escapeHtml(m.id)}')">Delete</button></div>
-                    <div class="bubble-text">${safeText}</div><div class="bubble-time">${escapeHtml(m.time)}</div></div>`;
-            }).join('');
+            const html=threadMessages.map(m=>`<div class="chat-bubble ${m.unread?'unread-bubble':''}"><div class="bubble-header">${m.code?`<span class="ref-badge" onclick="copyCode('${escapeHtml(m.code)}')">Ref: ${escapeHtml(m.code)}</span>`:'<span></span>'}<button class="delete-btn" onclick="deleteSingleMessage('${escapeHtml(m.id)}')">Delete</button></div><div class="bubble-text">${linkifyMessage(m.text)}</div><div class="bubble-time">${escapeHtml(m.time)}</div></div>`).join('');
             container.innerHTML=html;
-            if (!older) container.scrollTop=container.scrollHeight;
-            document.getElementById('thread-subtitle').textContent=`${all.length} message${all.length!==1?'s':''}`;
-            if (!container.dataset.autoLoadBound) {
-                container.dataset.autoLoadBound = '1';
-                container.addEventListener('scroll', () => {
-                    if (container.scrollTop <= 60 && currentOpenGroupKey && !container.dataset.loadingOlder) loadOlderMessages();
-                }, {passive:true});
-            }
+            if(!older) container.scrollTop=container.scrollHeight;
+            document.getElementById('thread-subtitle').textContent=`${threadTotal} message${threadTotal!==1?'s':''}`;
+            if(!container.dataset.autoLoadBound){ container.dataset.autoLoadBound='1'; container.addEventListener('scroll',()=>{if(container.scrollTop<=60 && currentOpenGroupKey && container.dataset.loadingOlder!=='1')loadOlderMessages();},{passive:true}); }
         }
-
-        function loadOlderMessages() {
+        function loadOlderMessages(){
+            if(!currentOpenGroupKey || threadOffset>=threadTotal) return;
             const container=document.getElementById('thread-messages');
-            const allCount=messageStore.reduce((n,m)=>n+(m.groupKey===currentOpenGroupKey?1:0),0);
-            if (threadLimit >= allCount || container.dataset.loadingOlder === '1') return;
-            container.dataset.loadingOlder = '1';
+            if(container.dataset.loadingOlder==='1')return;
+            container.dataset.loadingOlder='1';
             const oldHeight=container.scrollHeight;
-            threadLimit+=10;
-            requestAnimationFrame(() => {
-                renderThreadMessages(true);
-                container.scrollTop=container.scrollHeight-oldHeight;
-                container.dataset.loadingOlder = '0';
-            });
+            const batch=JSON.parse(AndroidMessages.loadThread(currentOpenGroupKey,threadOffset,10)||'[]').reverse();
+            threadMessages=batch.concat(threadMessages); threadOffset+=batch.length;
+            renderThreadMessages(true); container.scrollTop=container.scrollHeight-oldHeight; container.dataset.loadingOlder='0';
         }
-
-        function openThread(groupKey) {
-            currentOpenGroupKey=groupKey;
-            const msgs=messageStore.filter(m=>m.groupKey===groupKey);
-            const groupInfo=getGroupInfo(groupKey,msgs);
-            msgs.forEach(m=>m.unread=false);
-            saveMessages();
+        function openThread(groupKey){
+            currentOpenGroupKey=groupKey; threadMessages=[]; threadOffset=0; threadTotal=AndroidMessages.getThreadCount(groupKey);
+            const item=conversationItems.find(x=>x.groupKey===groupKey);
+            const latest=item?.latestMessage||{}; const groupInfo=getGroupInfo(groupKey,[latest]);
             document.getElementById('thread-title').textContent=groupInfo.name;
-            const avatar=document.getElementById('thread-avatar');
-            avatar.style.background=groupInfo.color;
-            avatar.innerHTML=groupInfo.svgIcon;
-            threadLimit=10;
-            renderThreadMessages();
-            document.getElementById('phone-frame').classList.add('in-thread');
-            renderGroupList();
+            const avatar=document.getElementById('thread-avatar'); avatar.style.background=groupInfo.color; avatar.innerHTML=groupInfo.svgIcon;
+            threadMessages=JSON.parse(AndroidMessages.loadThread(groupKey,0,10)||'[]').reverse(); threadOffset=threadMessages.length;
+            AndroidMessages.markThreadRead(groupKey);
+            if(item)item.unreadCount=0;
+            renderThreadMessages(); document.getElementById('phone-frame').classList.add('in-thread'); renderGroupList();
         }
-
-                function closeThread() {
+        function closeThread() {
             document.getElementById('phone-frame').classList.remove('in-thread');
             currentOpenGroupKey = null;
         }
 
         function deleteSingleMessage(id) {
-            messageStore = messageStore.filter(m => m.id !== id);
-            saveMessages();
-            if (currentOpenGroupKey) {
-                openThread(currentOpenGroupKey);
-            }
-            renderGroupList();
+            AndroidMessages.deleteMessage(id);
+            if(currentOpenGroupKey){ threadMessages=JSON.parse(AndroidMessages.loadThread(currentOpenGroupKey,0,threadOffset)||'[]').reverse(); threadOffset=threadMessages.length; threadTotal=AndroidMessages.getThreadCount(currentOpenGroupKey); renderThreadMessages(); }
+            loadConversationPage(true);
             showToast('Deleted', 'Message removed');
         }
 
         function deleteCurrentThread() {
             if (!currentOpenGroupKey) return;
-            messageStore = messageStore.filter(m => m.groupKey !== currentOpenGroupKey);
-            saveMessages();
-            closeThread();
-            renderGroupList();
+            AndroidMessages.deleteThread(currentOpenGroupKey);
+            closeThread(); loadConversationPage(true);
             showToast('Thread Cleared', 'All messages removed');
         }
 
@@ -1637,20 +1589,11 @@
         }
 
         window.refreshMessagesFromAndroid = function() {
-            if (!window.AndroidMessages || typeof AndroidMessages.loadMessages !== 'function') return;
-            try {
-                const incoming=JSON.parse(AndroidMessages.loadMessages() || '[]');
-                if (!Array.isArray(incoming)) return;
-                const previousLength=messageStore.length;
-                messageStore=mergeMessages(messageStore,incoming);
-                if (messageStore.length !== previousLength) saveMessages();
-                renderGroupList();
-                if (currentOpenGroupKey) renderThreadMessages();
-            } catch(e) { console.error('Message refresh failed',e); }
+            try { loadConversationPage(true); if(currentOpenGroupKey){ threadTotal=AndroidMessages.getThreadCount(currentOpenGroupKey); threadMessages=JSON.parse(AndroidMessages.loadThread(currentOpenGroupKey,0,threadOffset||10)||'[]').reverse(); threadOffset=threadMessages.length; renderThreadMessages(); } } catch(e) { console.error('Message refresh failed',e); }
         };
 
         window.addEventListener('DOMContentLoaded', () => {
-            renderGroupList();
+            loadConversationPage(true);
         });
     </script>
 </body>
