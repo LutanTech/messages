@@ -777,13 +777,17 @@ class MessageStorage(context: Context, private val file: File) {
     private fun markRead(groupKey: String?) {
         val db=helper.writableDatabase
         val sql=if(groupKey==null) "SELECT id,body FROM messages" else "SELECT id,body FROM messages WHERE group_key=?"
-        db.rawQuery(sql, if(groupKey==null) null else arrayOf(groupKey)).use { c ->
-            while(c.moveToNext()) {
-                val body=JSONObject(c.getString(1)).put("unread",false)
+        val records=ArrayList<Pair<String,String>>()
+        db.rawQuery(sql, if(groupKey==null) null else arrayOf(groupKey)).use { c -> while(c.moveToNext()) records.add(Pair(c.getString(0),c.getString(1))) }
+        db.beginTransaction()
+        try {
+            for((id,json) in records) {
+                val body=JSONObject(json).put("unread",false)
                 val values=ContentValues().apply { put("unread",0); put("body",body.toString()) }
-                db.update("messages",values,"id=?",arrayOf(c.getString(0)))
+                db.update("messages",values,"id=?",arrayOf(id))
             }
-        }
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
     }
     @JavascriptInterface fun markThreadRead(groupKey: String) = synchronized(storageLock) { markRead(groupKey) }
     @JavascriptInterface fun markAllRead() = synchronized(storageLock) { markRead(null) }
