@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, user-scalable=yes">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>Mobile Messages App</title>
     
     <!-- Link Web Manifest -->
@@ -12,7 +12,8 @@
     <meta name="theme-color" content="#0b0c0e">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-    <script src="numbers.js">
+    <script src="numbers.js"></script>
+    <script>
         let conversationTextScale = 1;
         try { conversationTextScale = Math.min(2.2, Math.max(0.75, Number(localStorage.getItem('conversationTextScale')) || 1)); } catch(e) {}
         document.documentElement.style.setProperty('--conversation-text-scale', conversationTextScale);
