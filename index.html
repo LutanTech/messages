@@ -521,6 +521,7 @@
         .app-info-card h2 { font-size:21px; font-weight:800; margin-bottom:5px; }
         .app-info-version { color:#10b981; font-size:12px; font-weight:700; margin-bottom:20px; }
         .app-info-divider { height:1px; background:#292e37; margin:0 0 17px; }
+        .app-info-release { color:#94a3b8; font-size:11px; margin-top:-14px; margin-bottom:18px; }
         .app-info-copyright { color:#cbd5e1; font-size:12px; line-height:1.7; }
         .app-info-company { color:#fff; font-size:14px; font-weight:800; margin:5px 0; }
         .app-info-link { display:inline-block; color:#34d399; font-size:12px; text-decoration:none; margin-top:4px; }
@@ -1040,7 +1041,8 @@
                     <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 5.5v15M8 7h8M8 11h8"/></svg>
                 </div>
                 <h2 id="app-info-title">Messages</h2>
-                <div class="app-info-version">Version 1.0.1</div>
+                <div class="app-info-version" id="app-info-version">Version 1.0.1</div>
+                <div class="app-info-release" id="app-info-release" style="color:#94a3b8;font-size:11px;margin-top:-14px;margin-bottom:18px;">Release date unavailable</div>
                 <div class="app-info-divider"></div>
                 <div class="app-info-copyright">Developed by</div>
                 <div class="app-info-company">Lutan Tech</div>
@@ -1660,10 +1662,23 @@
             document.getElementById('analytics-modal').classList.add('open');
         }
 
+        function refreshAppReleaseInfo() {
+            try {
+                if(!window.AndroidAppInfo) return;
+                const info=JSON.parse(AndroidAppInfo.getReleaseInfo()||'{}');
+                if(info.version) document.getElementById('app-info-version').textContent='Version '+info.version;
+                if(info.releaseDate) {
+                    const date=new Date(info.releaseDate);
+                    document.getElementById('app-info-release').textContent='Released '+(Number.isNaN(date.getTime())?info.releaseDate:date.toLocaleDateString(undefined,{day:'numeric',month:'long',year:'numeric'}));
+                }
+            } catch(e) {}
+        }
+
         function toggleAppInfo(force) {
             const overlay = document.getElementById('app-info-overlay');
             const button = document.getElementById('app-info-toggle');
             const open = typeof force === 'boolean' ? force : !overlay.classList.contains('open');
+            if(open) refreshAppReleaseInfo();
             overlay.classList.toggle('open', open);
             overlay.setAttribute('aria-hidden', String(!open));
             button?.setAttribute('aria-expanded', String(open));
