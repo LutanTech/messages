@@ -301,7 +301,6 @@ class MainActivity : Activity() {
         handleNotificationIntent(intent)
 
         requestSmsPermissions()
-        requestNotificationPermission()
     }
 
     fun startMpesaImport() {
@@ -461,6 +460,7 @@ class MainActivity : Activity() {
                 checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED
             }) {
             scheduleInboxImport()
+            requestNotificationPermission()
         } else {
             requestPermissions(smsPermissions, 100)
         }
@@ -481,7 +481,9 @@ class MainActivity : Activity() {
 
             if (smsAccessReady) {
                 scheduleInboxImport()
-            } else {
+            }
+            requestNotificationPermission()
+            if (!smsAccessReady) {
                 Toast.makeText(
                     this,
                     "Allow SMS access to import your inbox.",
